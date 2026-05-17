@@ -276,6 +276,14 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .env = {{"FD_GPU_ID", "750"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
 							  });
 	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-810",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A810)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_GPU_ID", "810"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
 									  .key				 = "qualcomm-830",
 									  .vendor			 = "qualcomm",
 									  .description		 = "Freedreno Turnip (A830)",
@@ -506,6 +514,14 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .vulkan_icd_file = "intel_icd.x86_64.json",
 									  .shim_file = "libintel_noop_drm_shim.so",
 									  .env				 = {{"INTEL_STUB_GPU_PLATFORM", "ptl"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "intel-nvl-u",
+									  .vendor			 = "intel",
+									  .description		 = "Intel ANV (nvl-u)",
+									  .vulkan_icd_file = "intel_icd.x86_64.json",
+									  .shim_file = "libintel_noop_drm_shim.so",
+									  .env = {{"INTEL_STUB_GPU_PLATFORM", "nvl-u"}, {"INTEL_FORCE_PROBE", "d740"}},
 							  });
 	maybe_add_device(catalog, {
 									  .key				 = "nvidia-gk104",
