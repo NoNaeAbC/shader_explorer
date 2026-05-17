@@ -1515,7 +1515,7 @@ namespace {
 		args.emplace_back("--binding-model");
 		args.emplace_back(options.binding_model);
 		if (options.requested_subgroup_size > 0) {
-			args.emplace_back("--required-subgroup-size");
+			args.emplace_back("--subgroup-size");
 			args.emplace_back(std::to_string(options.requested_subgroup_size));
 		}
 		if (options.require_full_subgroups) { args.emplace_back("--require-full-subgroups"); }
