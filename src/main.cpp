@@ -426,6 +426,26 @@ namespace {
 				return "VK_KHR_shader_expect_assume is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderSubgroupRotate:
 				return "VK_KHR_shader_subgroup_rotate is required but unsupported";
+			case RuntimeFailure::MissingExtensionComputeShaderDerivatives:
+				return "VK_KHR_compute_shader_derivatives is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderMaximalReconvergence:
+				return "VK_KHR_shader_maximal_reconvergence is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderQuadControl:
+				return "VK_KHR_shader_quad_control is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderSubgroupUniformControlFlow:
+				return "VK_KHR_shader_subgroup_uniform_control_flow is required but unsupported";
+			case RuntimeFailure::MissingExtensionZeroInitializeWorkgroupMemory:
+				return "VK_KHR_zero_initialize_workgroup_memory is required but unsupported";
+			case RuntimeFailure::MissingExtensionVariablePointers:
+				return "VK_KHR_variable_pointers is required but unsupported";
+			case RuntimeFailure::MissingExtensionWorkgroupMemoryExplicitLayout:
+				return "VK_KHR_workgroup_memory_explicit_layout is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderConstantData:
+				return "VK_KHR_shader_constant_data is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderReplicatedComposites:
+				return "VK_EXT_shader_replicated_composites is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderRelaxedExtendedInstruction:
+				return "VK_KHR_shader_relaxed_extended_instruction is required but unsupported";
 			case RuntimeFailure::MissingFeatureStorageBufferArrayNonUniformIndexing:
 				return "feature shaderStorageBufferArrayNonUniformIndexing is unsupported";
 			case RuntimeFailure::MissingFeaturePushDescriptor:
@@ -512,6 +532,36 @@ namespace {
 				return "feature accelerationStructure is unsupported";
 			case RuntimeFailure::MissingFeatureRayQuery:
 				return "feature rayQuery is unsupported";
+			case RuntimeFailure::MissingFeatureComputeDerivativeGroupQuads:
+				return "feature computeDerivativeGroupQuads is unsupported";
+			case RuntimeFailure::MissingFeatureComputeDerivativeGroupLinear:
+				return "feature computeDerivativeGroupLinear is unsupported";
+			case RuntimeFailure::MissingFeatureShaderMaximalReconvergence:
+				return "feature shaderMaximalReconvergence is unsupported";
+			case RuntimeFailure::MissingFeatureShaderQuadControl:
+				return "feature shaderQuadControl is unsupported";
+			case RuntimeFailure::MissingFeatureShaderSubgroupUniformControlFlow:
+				return "feature shaderSubgroupUniformControlFlow is unsupported";
+			case RuntimeFailure::MissingFeatureShaderZeroInitializeWorkgroupMemory:
+				return "feature shaderZeroInitializeWorkgroupMemory is unsupported";
+			case RuntimeFailure::MissingFeatureVariablePointersStorageBuffer:
+				return "feature variablePointersStorageBuffer is unsupported";
+			case RuntimeFailure::MissingFeatureVariablePointers:
+				return "feature variablePointers is unsupported";
+			case RuntimeFailure::MissingFeatureWorkgroupMemoryExplicitLayout:
+				return "feature workgroupMemoryExplicitLayout is unsupported";
+			case RuntimeFailure::MissingFeatureWorkgroupMemoryExplicitLayoutScalarBlockLayout:
+				return "feature workgroupMemoryExplicitLayoutScalarBlockLayout is unsupported";
+			case RuntimeFailure::MissingFeatureWorkgroupMemoryExplicitLayout8BitAccess:
+				return "feature workgroupMemoryExplicitLayout8BitAccess is unsupported";
+			case RuntimeFailure::MissingFeatureWorkgroupMemoryExplicitLayout16BitAccess:
+				return "feature workgroupMemoryExplicitLayout16BitAccess is unsupported";
+			case RuntimeFailure::MissingFeatureShaderConstantData:
+				return "feature shaderConstantData is unsupported";
+			case RuntimeFailure::MissingFeatureShaderReplicatedComposites:
+				return "feature shaderReplicatedComposites is unsupported";
+			case RuntimeFailure::MissingFeatureShaderRelaxedExtendedInstruction:
+				return "feature shaderRelaxedExtendedInstruction is unsupported";
 			case RuntimeFailure::VkCreateDeviceFailed:
 				return "vkCreateDevice failed";
 			case RuntimeFailure::VkCreateShaderModuleFailed:
@@ -1088,7 +1138,7 @@ namespace {
 		}
 		DirStackFileIncluder includer;
 		fs::path const		 shader_dir = shader_path.has_parent_path() ? shader_path.parent_path() : fs::path(".");
-		includer.pushExternalLocalDirectory(shader_dir.string());
+		includer.pushExternalDirectory(shader_dir.string());
 		if (!shader.parse(resources, 450, false, messages, includer)) {
 			println(stderr, "glslang parse failed for {}", shader_path.string());
 			const char *info_log = shader.getInfoLog();

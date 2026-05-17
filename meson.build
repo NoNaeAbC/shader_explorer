@@ -116,6 +116,7 @@ slang_generated_include_root = slang_build_root_external / 'source' / 'slang' / 
 slang_lib_root = slang_build_root_external / 'Release' / 'lib'
 slang_lz4_lib = slang_build_root_external / 'external' / 'lz4' / 'build' / 'cmake' / 'liblz4.a'
 slang_miniz_lib = slang_build_root_external / 'external' / 'miniz' / 'libminiz.a'
+slang_cmark_lib = slang_build_root_external / 'external' / 'cmark' / 'src' / 'libcmark-gfm.a'
 
 slang_dep = declare_dependency()
 if ci_debug_without_slang
@@ -149,6 +150,10 @@ else
     error('Missing external Slang library at ' + slang_lz4_lib +
       '\nRun ./build_slang.sh before: meson setup build')
   endif
+  if not fs.exists(slang_cmark_lib)
+    error('Missing external Slang library at ' + slang_cmark_lib +
+      '\nRun ./build_slang.sh before: meson setup build')
+  endif
 
   slang_dep = declare_dependency(
     compile_args : [
@@ -162,6 +167,7 @@ else
       join_paths(slang_lib_root, 'libcore.a'),
       slang_miniz_lib,
       slang_lz4_lib,
+      slang_cmark_lib,
     ],
   )
 endif
