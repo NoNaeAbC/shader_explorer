@@ -1,0 +1,11 @@
+diff --git a/src/intel/dev/intel_debug.c b/src/intel/dev/intel_debug.c
+index 76a184bd8bd..39431c96727 100644
+--- a/src/intel/dev/intel_debug.c
++++ b/src/intel/dev/intel_debug.c
+@@ -342,5 +342,5 @@ process_intel_debug_variable(void)
+     * compiler while minimizing conflicts with backports (which is why we don't
+     * remove Jay wholesale from the release).
+     */
+-   // use_jay = debug_get_option_use_jay();
++   use_jay = debug_get_option_use_jay();
+ }

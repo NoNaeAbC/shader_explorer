@@ -138,6 +138,7 @@ namespace {
 		std::string				binding_model			= "classic";
 		size_t					requested_subgroup_size = 0;
 		bool					require_full_subgroups	= false;
+		bool					use_jay					= false;
 		bool					no_color				= false;
 		std::string				output_path				= "-";
 		std::optional<fs::path> shader_path;
@@ -354,6 +355,27 @@ namespace {
 			return true;
 		}
 		return false;
+	}
+
+	bool gpu_supports_jay(const device_config &config) {
+		// Mesa 26.1 gates Jay on Intel Gfx20. In this preset catalog, that is
+		// Lunar Lake and Battlemage.
+		return config.key == "intel-lnl" || config.key == "intel-bmg";
+	}
+
+	constexpr std::string_view jay_supported_gpu_text() {
+		return "Intel Gfx20 presets only: intel-lnl, intel-bmg";
+	}
+
+	bool configure_jay_environment(const CliOptions &options, const device_config &config) {
+		if (!options.use_jay) { return true; }
+		if (!gpu_supports_jay(config)) {
+			println(stderr, "--jay is supported on {}", jay_supported_gpu_text());
+			println(stderr, "selected GPU preset '{}' is {}", config.key, config.description);
+			return false;
+		}
+		setenv("INTEL_JAY", "cs", 1);
+		return true;
 	}
 
 	bool write_text_output(std::string_view output_path, const std::string &text) {
@@ -1227,7 +1249,7 @@ namespace {
 					 "<info|spirv|final_nir|asm>] "
 					 "[--binding-model <classic|push_descriptor|descriptor_buffer>] "
 					 "[--spirv-target <max|1.0|1.1|1.2|1.3|1.4|1.5|1.6>] "
-					 "[--subgroup-size <n>] [--require-full-subgroups] [--no-color] "
+					 "[--subgroup-size <n>] [--require-full-subgroups] [--jay] [--no-color] "
 					 "[--output <-|file>] [--list-gpus] "
 					 "<shader.slang|shader.glsl>\n"
 					 "\n"
@@ -1243,10 +1265,12 @@ namespace {
 					 "  --subgroup-size <n> request VK_EXT_subgroup_size_control required subgroup size for compute "
 					 "stage\n"
 					 "  --require-full-subgroups  request full-subgroup dispatch behavior for compute stage\n"
+					 "  --jay            use Intel Jay for compute shaders; supported on {}\n"
 					 "  --no-color       disable ANSI color in text output\n"
 					 "  --output <path>  output destination: - (stdout) or file path (default: -)\n"
 					 "\n"
-					 "available GPUs:");
+					 "available GPUs:",
+					 jay_supported_gpu_text());
 		for (const auto &[key, cfg]: catalog) { println(stderr, "  {} - {}", key, cfg.description); }
 	}
 
@@ -1415,6 +1439,10 @@ namespace {
 				options.require_full_subgroups = true;
 				continue;
 			}
+			if (arg == "--jay") {
+				options.use_jay = true;
+				continue;
+			}
 			if (arg == "--no-color") {
 				options.no_color = true;
 				continue;
@@ -1569,6 +1597,7 @@ namespace {
 			args.emplace_back(std::to_string(options.requested_subgroup_size));
 		}
 		if (options.require_full_subgroups) { args.emplace_back("--require-full-subgroups"); }
+		if (options.use_jay) { args.emplace_back("--jay"); }
 	}
 
 	int handle_info_target(const CliOptions &options, const device_config &active_config, const char *argv0) {
@@ -1724,6 +1753,7 @@ int main(int argc, char **argv) {
 			return 1;
 		}
 		device_config const active_config = config_it->second;
+		if (!configure_jay_environment(options, active_config)) { return 1; }
 		if (!configure_gpu_environment(active_config, options.internal_shim_ready)) { return 1; }
 
 		if (options.output_target == OutputTarget::Info) {
