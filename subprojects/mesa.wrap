@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://gitlab.freedesktop.org/mesa/mesa.git
-revision = mesa-26.1.0
+revision = mesa-26.1.2
 depth = 1
 clone-recursive = true
 diff_files = mesa-enable-jay.patch, mesa-drm-shim-512m.patch
