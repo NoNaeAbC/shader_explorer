@@ -1,0 +1,13 @@
+diff --git a/src/drm-shim/device.c b/src/drm-shim/device.c
+index 2bb7402..b36e44f 100644
+--- a/src/drm-shim/device.c
++++ b/src/drm-shim/device.c
+@@ -42,7 +42,7 @@
+ #include "util/hash_table.h"
+ #include "util/u_atomic.h"
+ 
+-#define SHIM_MEM_SIZE (4ull * 1024 * 1024 * 1024)
++#define SHIM_MEM_SIZE (512ull * 1024 * 1024)
+ 
+ #ifndef HAVE_MEMFD_CREATE
+ #include <sys/syscall.h>
