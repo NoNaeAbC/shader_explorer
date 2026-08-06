@@ -173,17 +173,18 @@ jobs:
           spirv_headers_root="${RUNNER_TEMP}/spirv-headers-src"
           spirv_tools_build="${RUNNER_TEMP}/spirv-tools-build"
           rm -rf "${spirv_tools_root}" "${spirv_headers_root}" "${spirv_tools_build}"
-          git -c advice.detachedHead=false clone \
-            --branch "${spirv_tools_revision}" \
-            --depth 1 \
-            --recursive \
-            "${spirv_tools_url}" \
-            "${spirv_tools_root}"
-          git -c advice.detachedHead=false clone \
-            --branch "${spirv_headers_revision}" \
-            --depth 1 \
-            "${spirv_headers_url}" \
-            "${spirv_headers_root}"
+          checkout_revision() {
+            local url="$1"
+            local revision="$2"
+            local destination="$3"
+            git -c init.defaultBranch=unused init "${destination}"
+            git -C "${destination}" remote add origin "${url}"
+            git -C "${destination}" fetch --depth 1 origin "${revision}"
+            git -C "${destination}" -c advice.detachedHead=false checkout --detach FETCH_HEAD
+          }
+          checkout_revision "${spirv_tools_url}" "${spirv_tools_revision}" "${spirv_tools_root}"
+          git -C "${spirv_tools_root}" submodule update --init --recursive --depth 1
+          checkout_revision "${spirv_headers_url}" "${spirv_headers_revision}" "${spirv_headers_root}"
           cmake -S "${spirv_tools_root}" -B "${spirv_tools_build}" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr/local \
