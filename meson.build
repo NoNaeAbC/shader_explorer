@@ -66,6 +66,7 @@ mesa_sp = subproject('mesa',
     'gbm=disabled',
     'llvm=enabled',
     'gallium-drivers=',
+    'panfrost-rust=true',
   ]
 )
 
@@ -349,6 +350,17 @@ ggt_cmd.append('--extinst=CLDEBUG100_,' + str(spirv_headers_inc / 'spirv' / 'uni
 ggt_cmd.append('--extinst=SHDEBUG100_,' + str(spirv_headers_inc / 'spirv' / 'unified1' / 'extinst.nonsemantic.shader.debuginfo.100.grammar.json'))
 ggt_cmd.append('--extinst=TOSA_,' + str(spirv_headers_inc / 'spirv' / 'unified1' / 'extinst.tosa.001000.1.grammar.json'))
 subprocess.run(ggt_cmd, check=True)
+
+for grammar_name, output_name in [
+    ('extinst.debuginfo.grammar.json', 'DebugInfo.h'),
+    ('extinst.opencl.debuginfo.100.grammar.json', 'OpenCLDebugInfo100.h'),
+]:
+    subprocess.run([
+        sys.executable,
+        str(spirv_tools_src / 'utils' / 'generate_language_headers.py'),
+        '--extinst-grammar=' + str(spirv_headers_inc / 'spirv' / 'unified1' / grammar_name),
+        '--extinst-output-path=' + str(spirv_tools_cmake_build / output_name),
+    ], check=True)
 
 subprocess.run([
     sys.executable,

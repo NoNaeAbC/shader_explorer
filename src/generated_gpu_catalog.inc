@@ -73,6 +73,54 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .env				 = {{"PAN_GPU_ID", "d800:4"}},
 							  });
 	maybe_add_device(catalog, {
+									  .key				 = "arm-g1-ultra",
+									  .vendor			 = "arm",
+									  .description		 = "Panfrost PanVK (G1-Ultra) variant 4",
+									  .vulkan_icd_file = "panfrost_icd.x86_64.json",
+									  .shim_file = "libpanfrost_noop_drm_shim.so",
+									  .env = {{"PAN_GPU_ID", "e800:4"}, {"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "arm-g1-premium",
+									  .vendor			 = "arm",
+									  .description		 = "Panfrost PanVK (G1-Premium) variant 4",
+									  .vulkan_icd_file = "panfrost_icd.x86_64.json",
+									  .shim_file = "libpanfrost_noop_drm_shim.so",
+									  .env = {{"PAN_GPU_ID", "e801:4"}, {"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "arm-g1-pro-v1",
+									  .vendor			 = "arm",
+									  .description		 = "Panfrost PanVK (G1-Pro) variant 1",
+									  .vulkan_icd_file = "panfrost_icd.x86_64.json",
+									  .shim_file = "libpanfrost_noop_drm_shim.so",
+									  .env = {{"PAN_GPU_ID", "e803:1"}, {"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "arm-g1-pro",
+									  .vendor			 = "arm",
+									  .description		 = "Panfrost PanVK (G1-Pro) variant 4",
+									  .vulkan_icd_file = "panfrost_icd.x86_64.json",
+									  .shim_file = "libpanfrost_noop_drm_shim.so",
+									  .env = {{"PAN_GPU_ID", "e803:4"}, {"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "broadcom-v3d71",
+									  .vendor			 = "broadcom",
+									  .description		 = "Broadcom V3DV (V3D 7.1, Raspberry Pi 5)",
+									  .vulkan_icd_file = "broadcom_icd.x86_64.json",
+									  .shim_file = "libv3d_noop_drm_shim.so",
+									  .env = {{"V3D_GPU_ID", "71"}, {"MESA_LOADER_DRIVER_OVERRIDE", "v3d"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "broadcom-v3d42",
+									  .vendor			 = "broadcom",
+									  .description		 = "Broadcom V3DV (V3D 4.2, Raspberry Pi 4)",
+									  .vulkan_icd_file = "broadcom_icd.x86_64.json",
+									  .shim_file = "libv3d_noop_drm_shim.so",
+									  .env = {{"V3D_GPU_ID", "42"}, {"MESA_LOADER_DRIVER_OVERRIDE", "v3d"}},
+							  });
+	maybe_add_device(catalog, {
 									  .key				 = "amd-renoir",
 									  .vendor			 = "amd",
 									  .description		 = "AMD RADV (renoir)",
@@ -226,6 +274,14 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
 									  .shim_file = "libfreedreno_noop_drm_shim.so",
 									  .env = {{"FD_GPU_ID", "630"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-610",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A610)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_GPU_ID", "610"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
 							  });
 	maybe_add_device(catalog, {
 									  .key				 = "qualcomm-618",
@@ -578,5 +634,29 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .vulkan_icd_file = "nouveau_icd.x86_64.json",
 									  .shim_file = "libnouveau_noop_drm_shim.so",
 									  .env = {{"NOUVEAU_CHIPSET", "162"}, {"MESA_LOADER_DRIVER_OVERRIDE", "nouveau"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "nvidia-ga102",
+									  .vendor			 = "nvidia",
+									  .description		 = "Nouveau NVK (GA102, GeForce RTX 3090, chipset 172)",
+									  .vulkan_icd_file = "nouveau_icd.x86_64.json",
+									  .shim_file = "libnouveau_noop_drm_shim.so",
+									  .env = {{"NOUVEAU_CHIPSET", "172"}, {"MESA_LOADER_DRIVER_OVERRIDE", "nouveau"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "nvidia-ad102",
+									  .vendor			 = "nvidia",
+									  .description		 = "Nouveau NVK (AD102, GeForce RTX 4090, chipset 192)",
+									  .vulkan_icd_file = "nouveau_icd.x86_64.json",
+									  .shim_file = "libnouveau_noop_drm_shim.so",
+									  .env = {{"NOUVEAU_CHIPSET", "192"}, {"MESA_LOADER_DRIVER_OVERRIDE", "nouveau"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "nvidia-gb202",
+									  .vendor			 = "nvidia",
+									  .description		 = "Nouveau NVK (GB202, GeForce RTX 5090, chipset 1b0)",
+									  .vulkan_icd_file = "nouveau_icd.x86_64.json",
+									  .shim_file = "libnouveau_noop_drm_shim.so",
+									  .env = {{"NOUVEAU_CHIPSET", "1b0"}, {"MESA_LOADER_DRIVER_OVERRIDE", "nouveau"}},
 							  });
 }

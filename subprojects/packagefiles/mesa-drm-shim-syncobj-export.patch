@@ -1,0 +1,29 @@
+diff --git a/src/drm-shim/device.c b/src/drm-shim/device.c
+index d7b30d7..3d81568 100644
+--- a/src/drm-shim/device.c
++++ b/src/drm-shim/device.c
+@@ -277,6 +277,15 @@ drm_shim_ioctl_syncobj_create(int fd, unsigned long request, void *arg)
+    return 0;
+ }
+ 
++static int
++drm_shim_ioctl_syncobj_handle_to_fd(int fd, unsigned long request, void *arg)
++{
++   struct drm_syncobj_handle *handle = arg;
++
++   handle->fd = dup(shim_device.mem_fd);
++   return handle->fd == -1 ? -errno : 0;
++}
++
+ static int
+ drm_shim_ioctl_stub(int fd, unsigned long request, void *arg)
+ {
+@@ -290,7 +299,7 @@ ioctl_fn_t core_ioctls[] = {
+    [_IOC_NR(DRM_IOCTL_GEM_CLOSE)] = drm_shim_ioctl_gem_close,
+    [_IOC_NR(DRM_IOCTL_SYNCOBJ_CREATE)] = drm_shim_ioctl_syncobj_create,
+    [_IOC_NR(DRM_IOCTL_SYNCOBJ_DESTROY)] = drm_shim_ioctl_stub,
+-   [_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD)] = drm_shim_ioctl_stub,
++   [_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD)] = drm_shim_ioctl_syncobj_handle_to_fd,
+    [_IOC_NR(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE)] = drm_shim_ioctl_stub,
+    [_IOC_NR(DRM_IOCTL_SYNCOBJ_WAIT)] = drm_shim_ioctl_stub,
+    [_IOC_NR(DRM_IOCTL_SYNCOBJ_TRANSFER)] = drm_shim_ioctl_stub,

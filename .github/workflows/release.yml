@@ -471,6 +471,11 @@ jobs:
           package_root="$(find "${stage_dir}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           "${package_root}/bin/shader_explorer" --version
           "${package_root}/bin/shader_explorer" --gpu intel-tgl "${PWD}/test_shader/complex_compute.slang" > /dev/null
+          "${package_root}/bin/shader_explorer" --gpu broadcom-v3d71 "${PWD}/test_shader/mat_mul.glsl" > /dev/null
+          "${package_root}/bin/shader_explorer" --gpu arm-g610 --kraid "${PWD}/test_shader/mat_mul.glsl" > /dev/null
+          "${package_root}/bin/shader_explorer" --gpu intel-lnl --jay "${PWD}/test_shader/mat_mul.glsl" > /dev/null
+          "${package_root}/bin/shader_explorer" --gpu intel-lnl "${PWD}/test_shader/descriptor_heap.glsl" > /dev/null
+          "${package_root}/bin/shader_explorer" --gpu amd-navi31 "${PWD}/test_shader/descriptor_heap.glsl" > /dev/null
 
       - name: Upload packaged artifact
         if: github.event_name != 'pull_request'

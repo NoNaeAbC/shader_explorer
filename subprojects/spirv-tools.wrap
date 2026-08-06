@@ -1,5 +1,5 @@
 [wrap-git]
 url = https://github.com/KhronosGroup/SPIRV-Tools.git
-revision = vulkan-sdk-1.4.350.0
+revision = v2026.2
 depth = 1
 clone-recursive = true

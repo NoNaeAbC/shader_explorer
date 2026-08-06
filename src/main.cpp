@@ -126,6 +126,7 @@ namespace {
 		int				sys_errno		 = 0;
 		std::string		detail;
 		std::string		output;
+		std::string		diagnostics;
 	};
 
 	struct CliOptions {
@@ -139,6 +140,7 @@ namespace {
 		size_t					requested_subgroup_size = 0;
 		bool					require_full_subgroups	= false;
 		bool					use_jay					= false;
+		bool					use_kraid				= false;
 		bool					no_color				= false;
 		std::string				output_path				= "-";
 		std::optional<fs::path> shader_path;
@@ -350,7 +352,8 @@ namespace {
 	}
 
 	bool parse_binding_model_arg(std::string_view text, std::string &out_model) {
-		if (text == "classic" || text == "push_descriptor" || text == "descriptor_buffer") {
+		if (text == "classic" || text == "push_descriptor" || text == "descriptor_buffer" ||
+			text == "descriptor_heap") {
 			out_model = std::string(text);
 			return true;
 		}
@@ -375,6 +378,26 @@ namespace {
 			return false;
 		}
 		setenv("INTEL_JAY", "cs", 1);
+		return true;
+	}
+
+	bool gpu_supports_kraid(const device_config &config) {
+		auto const gpu_id = config.env.find("PAN_GPU_ID");
+		if (gpu_id == config.env.end()) { return false; }
+
+		char *end = nullptr;
+		unsigned long const product_id = std::strtoul(gpu_id->second.c_str(), &end, 16);
+		return end != gpu_id->second.c_str() && (product_id >> 12) >= 9;
+	}
+
+	bool configure_kraid_environment(const CliOptions &options, const device_config &config) {
+		if (!options.use_kraid) { return true; }
+		if (!gpu_supports_kraid(config)) {
+			println(stderr, "--kraid is supported on Arm Valhall and newer presets");
+			println(stderr, "selected GPU preset '{}' is {}", config.key, config.description);
+			return false;
+		}
+		setenv("PAN_USE_KRAID", "cs,internal", 1);
 		return true;
 	}
 
@@ -468,10 +491,30 @@ namespace {
 				return "VK_EXT_shader_replicated_composites is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderRelaxedExtendedInstruction:
 				return "VK_KHR_shader_relaxed_extended_instruction is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderFma:
+				return "VK_KHR_shader_fma is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderAbort:
+				return "VK_KHR_shader_abort is required but unsupported";
+			case RuntimeFailure::MissingExtensionDeviceFault:
+				return "VK_EXT_device_fault is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderSplitBarrier:
+				return "VK_EXT_shader_split_barrier is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderAtomicFloat:
+				return "VK_EXT_shader_atomic_float is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderAtomicFloat16Vector:
+				return "VK_NV_shader_atomic_float16_vector is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderImageAtomicInt64:
+				return "VK_EXT_shader_image_atomic_int64 is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderUniformBufferUnsizedArray:
+				return "VK_EXT_shader_uniform_buffer_unsized_array is required but unsupported";
 			case RuntimeFailure::MissingFeatureStorageBufferArrayNonUniformIndexing:
 				return "feature shaderStorageBufferArrayNonUniformIndexing is unsupported";
 			case RuntimeFailure::MissingFeaturePushDescriptor:
 				return "feature pushDescriptor is unsupported";
+			case RuntimeFailure::MissingFeatureDescriptorHeap:
+				return "feature descriptorHeap is unsupported";
+			case RuntimeFailure::DescriptorHeapShaderRequired:
+				return "descriptor_heap requires shader SPIR-V using SPV_EXT_descriptor_heap";
 			case RuntimeFailure::MissingFeatureShaderUntypedPointers:
 				return "feature shaderUntypedPointers is unsupported";
 			case RuntimeFailure::MissingFeatureShaderInt64:
@@ -584,6 +627,24 @@ namespace {
 				return "feature shaderReplicatedComposites is unsupported";
 			case RuntimeFailure::MissingFeatureShaderRelaxedExtendedInstruction:
 				return "feature shaderRelaxedExtendedInstruction is unsupported";
+			case RuntimeFailure::MissingFeatureShaderFmaFloat16:
+				return "feature shaderFmaFloat16 is unsupported";
+			case RuntimeFailure::MissingFeatureShaderFmaFloat32:
+				return "feature shaderFmaFloat32 is unsupported";
+			case RuntimeFailure::MissingFeatureShaderFmaFloat64:
+				return "feature shaderFmaFloat64 is unsupported";
+			case RuntimeFailure::MissingFeatureShaderAbort:
+				return "feature shaderAbort is unsupported";
+			case RuntimeFailure::MissingFeatureShaderSplitBarrier:
+				return "feature shaderSplitBarrier is unsupported";
+			case RuntimeFailure::MissingFeatureShaderAtomicFloat:
+				return "a required shader atomic-float feature is unsupported";
+			case RuntimeFailure::MissingFeatureShaderFloat16VectorAtomics:
+				return "feature shaderFloat16VectorAtomics is unsupported";
+			case RuntimeFailure::MissingFeatureShaderImageInt64Atomics:
+				return "feature shaderImageInt64Atomics is unsupported";
+			case RuntimeFailure::MissingFeatureShaderUniformBufferUnsizedArray:
+				return "feature shaderUniformBufferUnsizedArray is unsupported";
 			case RuntimeFailure::VkCreateDeviceFailed:
 				return "vkCreateDevice failed";
 			case RuntimeFailure::VkCreateShaderModuleFailed:
@@ -719,12 +780,15 @@ namespace {
 			return response;
 		}
 
+		int const diagnostics_fd = memfd_create("shader_explorer_child_diagnostics", 0);
+
 		pid_t const pid = fork();
 		if (pid < 0) {
 			response.internal_failure = InternalFailure::ForkFailed;
 			response.sys_errno		  = errno;
 			close(pipefd[0]);
 			close(pipefd[1]);
+			if (diagnostics_fd >= 0) { close(diagnostics_fd); }
 			return response;
 		}
 
@@ -733,9 +797,14 @@ namespace {
 			int devnull = open("/dev/null", O_WRONLY);
 			if (devnull >= 0) {
 				(void) dup2(devnull, STDOUT_FILENO);
-				(void) dup2(devnull, STDERR_FILENO);
-				if (devnull > STDERR_FILENO) { close(devnull); }
 			}
+			if (diagnostics_fd >= 0) {
+				(void) dup2(diagnostics_fd, STDERR_FILENO);
+				if (diagnostics_fd > STDERR_FILENO) { close(diagnostics_fd); }
+			} else if (devnull >= 0) {
+				(void) dup2(devnull, STDERR_FILENO);
+			}
+			if (devnull > STDERR_FILENO) { close(devnull); }
 
 			std::string preload = shim_path.string();
 			if (const char *existing = std::getenv("LD_PRELOAD")) {
@@ -780,7 +849,18 @@ namespace {
 		if (waitpid(pid, &status, 0) < 0) {
 			response.internal_failure = InternalFailure::ParentWaitFailed;
 			response.sys_errno		  = errno;
+			if (diagnostics_fd >= 0) { close(diagnostics_fd); }
 			return response;
+		}
+
+		if (diagnostics_fd >= 0) {
+			if (lseek(diagnostics_fd, 0, SEEK_SET) >= 0) {
+				std::vector<char> diagnostics;
+				if (read_all_to_end(diagnostics_fd, diagnostics)) {
+					response.diagnostics.assign(diagnostics.begin(), diagnostics.end());
+				}
+			}
+			close(diagnostics_fd);
 		}
 
 		if (!payload.empty()) {
@@ -1247,9 +1327,9 @@ namespace {
 		println(stderr,
 					 "usage: shader_explorer [--version] [--gpu <key>] [--lang <auto|slang|glsl>] [--target "
 					 "<info|spirv|final_nir|asm>] "
-					 "[--binding-model <classic|push_descriptor|descriptor_buffer>] "
+					 "[--binding-model <classic|push_descriptor|descriptor_buffer|descriptor_heap>] "
 					 "[--spirv-target <max|1.0|1.1|1.2|1.3|1.4|1.5|1.6>] "
-					 "[--subgroup-size <n>] [--require-full-subgroups] [--jay] [--no-color] "
+					 "[--subgroup-size <n>] [--require-full-subgroups] [--jay] [--kraid] [--no-color] "
 					 "[--output <-|file>] [--list-gpus] "
 					 "<shader.slang|shader.glsl>\n"
 					 "\n"
@@ -1259,13 +1339,15 @@ namespace {
 					 "  --gpu <key>      select a GPU preset\n"
 					 "  --lang <l>       source language: auto, slang, glsl (default: auto)\n"
 					 "  --target <t>     output target: info, spirv, final_nir, asm (default: asm)\n"
-					 "  --binding-model <m>  runtime descriptor model: classic, push_descriptor, descriptor_buffer\n"
-					 "                       descriptor_heap is selected automatically when required by shader SPIR-V\n"
+					 "  --binding-model <m>  runtime descriptor model: classic, push_descriptor, descriptor_buffer,\n"
+					 "                       descriptor_heap (also selected automatically when required by shader SPIR-V)\n"
 					 "  --spirv-target <v>  SPIR-V target version: max or explicit 1.0..1.6 (default: max)\n"
 					 "  --subgroup-size <n> request VK_EXT_subgroup_size_control required subgroup size for compute "
 					 "stage\n"
 					 "  --require-full-subgroups  request full-subgroup dispatch behavior for compute stage\n"
 					 "  --jay            use Intel Jay for compute shaders; supported on {}\n"
+					 "  --kraid          use Panfrost Kraid for application and internal compute shaders;\n"
+					 "                   supported on Arm Valhall and newer presets\n"
 					 "  --no-color       disable ANSI color in text output\n"
 					 "  --output <path>  output destination: - (stdout) or file path (default: -)\n"
 					 "\n"
@@ -1300,6 +1382,11 @@ namespace {
 			if (child.sys_errno != 0) { errno_suffix = fmt::format(" errno={}", child.sys_errno); }
 			println(stderr, "internal child failure while {}: {}{}{}", context,
 					internal_failure_message(child.internal_failure), detail_suffix, errno_suffix);
+			if (!child.diagnostics.empty()) {
+				println(stderr, "child diagnostics:");
+				fmt::print(stderr, "{}", child.diagnostics);
+				if (child.diagnostics.back() != '\n') { fmt::print(stderr, "\n"); }
+			}
 			return 1;
 		}
 		if (child.runtime_failure != RuntimeFailure::None) {
@@ -1405,7 +1492,7 @@ namespace {
 				if (!parse_binding_model_arg(argv[++i], options.binding_model)) {
 					println(stderr,
 								 "invalid --binding-model value, expected one of: classic, push_descriptor, "
-								 "descriptor_buffer");
+								 "descriptor_buffer, descriptor_heap");
 					return 1;
 				}
 				continue;
@@ -1441,6 +1528,10 @@ namespace {
 			}
 			if (arg == "--jay") {
 				options.use_jay = true;
+				continue;
+			}
+			if (arg == "--kraid") {
+				options.use_kraid = true;
 				continue;
 			}
 			if (arg == "--no-color") {
@@ -1598,6 +1689,7 @@ namespace {
 		}
 		if (options.require_full_subgroups) { args.emplace_back("--require-full-subgroups"); }
 		if (options.use_jay) { args.emplace_back("--jay"); }
+		if (options.use_kraid) { args.emplace_back("--kraid"); }
 	}
 
 	int handle_info_target(const CliOptions &options, const device_config &active_config, const char *argv0) {
@@ -1754,6 +1846,7 @@ int main(int argc, char **argv) {
 		}
 		device_config const active_config = config_it->second;
 		if (!configure_jay_environment(options, active_config)) { return 1; }
+		if (!configure_kraid_environment(options, active_config)) { return 1; }
 		if (!configure_gpu_environment(active_config, options.internal_shim_ready)) { return 1; }
 
 		if (options.output_target == OutputTarget::Info) {
