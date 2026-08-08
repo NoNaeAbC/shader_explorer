@@ -14,14 +14,15 @@ permissions:
 
 jobs:
   build-linux-release:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     env:
-      LLVM_VERSION: '20'
+      LLVM_VERSION: '22'
+      SPIRV_LLVM_TRANSLATOR_REVISION: 'v22.1.5'
       LIBDRM_VERSION: '2.4.134'
-      LLVM_CONFIG: llvm-config-20
-      CLANG_PATH: /usr/lib/llvm-20/bin/clang
-      CC: clang-20
-      CXX: clang++-20
+      LLVM_CONFIG: llvm-config-22
+      CLANG_PATH: /usr/lib/llvm-22/bin/clang
+      CC: clang-22
+      CXX: clang++-22
       PKG_CONFIG_PATH: /usr/local/lib/x86_64-linux-gnu/pkgconfig:/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
 
     steps:
@@ -58,7 +59,7 @@ jobs:
           sudo apt-get install -y ca-certificates curl gpg
           curl --fail -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | \
             gpg --dearmor | sudo tee /usr/share/keyrings/llvm-archive-keyring.gpg >/dev/null
-          echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/jammy/ llvm-toolchain-jammy-${LLVM_VERSION} main" | \
+          echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-${LLVM_VERSION} main" | \
             sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
 
       - name: Install build dependencies
@@ -86,6 +87,7 @@ jobs:
             pkg-config \
             python3 \
             python3-pip \
+            python3-venv \
             python3-mako \
             zlib1g-dev
 
@@ -93,18 +95,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m pip install --user 'meson>=1.4,<2'
-          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
-          meson --version
+          meson_venv="${RUNNER_TEMP}/meson-venv"
+          python3 -m venv "${meson_venv}"
+          "${meson_venv}/bin/python" -m pip install 'meson>=1.4,<2'
+          echo "${meson_venv}/bin" >> "${GITHUB_PATH}"
+          "${meson_venv}/bin/meson" --version
 
-      - name: Build latest libdrm for Mesa on Jammy
+      - name: Build latest libdrm for Mesa on Noble
         shell: bash
         run: |
           set -euo pipefail
           libdrm_archive="${RUNNER_TEMP}/libdrm-${LIBDRM_VERSION}.tar.xz"
           libdrm_source_dir="${RUNNER_TEMP}/libdrm-${LIBDRM_VERSION}"
           libdrm_build_dir="${RUNNER_TEMP}/libdrm-build"
-          meson_site_packages="$(python3 -c 'import site; print(site.getusersitepackages())')"
           rm -rf "${libdrm_archive}" "${libdrm_source_dir}" "${libdrm_build_dir}"
           curl --fail -fsSL "https://dri.freedesktop.org/libdrm/libdrm-${LIBDRM_VERSION}.tar.xz" -o "${libdrm_archive}"
           tar -xf "${libdrm_archive}" -C "${RUNNER_TEMP}"
@@ -122,8 +125,7 @@ jobs:
             -Dtests=false \
             -Dvalgrind=disabled
           ninja -C "${libdrm_build_dir}"
-          sudo env "PATH=${HOME}/.local/bin:${PATH}" "PYTHONPATH=${meson_site_packages}${PYTHONPATH:+:${PYTHONPATH}}" \
-            meson install -C "${libdrm_build_dir}" --no-rebuild
+          sudo "$(command -v meson)" install -C "${libdrm_build_dir}" --no-rebuild
           sudo ldconfig
           pkg-config --modversion libdrm
           pkg-config --modversion libdrm_amdgpu
@@ -204,13 +206,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          llvm_version="$("${LLVM_CONFIG}" --version)"
-          translator_tag="v${llvm_version}"
           translator_root="${RUNNER_TEMP}/spirv-llvm-translator-src"
           translator_build="${RUNNER_TEMP}/spirv-llvm-translator-build"
           rm -rf "${translator_root}" "${translator_build}"
           git -c advice.detachedHead=false clone \
-            --branch "${translator_tag}" \
+            --branch "${SPIRV_LLVM_TRANSLATOR_REVISION}" \
             --depth 1 \
             --recursive \
             https://github.com/KhronosGroup/SPIRV-LLVM-Translator.git \
@@ -260,6 +260,8 @@ jobs:
           "${LLVM_CONFIG}" --version
           clang-${LLVM_VERSION} --version
           clang++-${LLVM_VERSION} --version
+          cpp_version="$(clang++-${LLVM_VERSION} -std=c++26 -dM -E -x c++ /dev/null | sed -n 's/^#define __cplusplus \([0-9][0-9]*\)L$/\1/p')"
+          test "${cpp_version}" -ge 202400
           rustc --version
           cargo --version
           rustfmt --version
@@ -377,7 +379,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: slang/__CMake_build_external
-          key: ${{ runner.os }}-ubuntu2204-clang${{ env.LLVM_VERSION }}-slang-${{ steps.slang-cache-key.outputs.commit }}-${{ hashFiles('build_slang.sh') }}
+          key: ${{ runner.os }}-ubuntu2404-clang${{ env.LLVM_VERSION }}-slang-${{ steps.slang-cache-key.outputs.commit }}-${{ hashFiles('build_slang.sh') }}
 
       - name: Verify Slang artifacts
         id: slang-artifacts
@@ -459,6 +461,7 @@ jobs:
           tar -xzf "${{ steps.package.outputs.archive }}" -C "${stage_dir}"
           package_root="$(find "${stage_dir}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           python3 ./tools/bundle_runtime_deps.py --check-only "${package_root}"
+          find "${package_root}" -type f -name 'libLLVM.so.22*' -print -quit | grep -q .
 
       - name: Smoke test packaged tree
         if: github.event_name != 'pull_request'
@@ -471,6 +474,7 @@ jobs:
           tar -xzf "${{ steps.package.outputs.archive }}" -C "${stage_dir}"
           package_root="$(find "${stage_dir}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           "${package_root}/bin/shader_explorer" --version
+          "${package_root}/bin/shader_explorer" --gpu amd-gfx1201 "${PWD}/test_shader/mat_mul.glsl" > /dev/null
           "${package_root}/bin/shader_explorer" --gpu intel-tgl "${PWD}/test_shader/complex_compute.slang" > /dev/null
           "${package_root}/bin/shader_explorer" --gpu broadcom-v3d71 "${PWD}/test_shader/mat_mul.glsl" > /dev/null
           "${package_root}/bin/shader_explorer" --gpu arm-g610 --kraid "${PWD}/test_shader/mat_mul.glsl" > /dev/null

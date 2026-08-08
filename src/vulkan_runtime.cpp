@@ -1,6 +1,7 @@
 #include "vulkan_runtime.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -121,6 +123,8 @@ namespace {
 		enum class Kind : uint8_t {
 			Unknown,
 			Float,
+			Int,
+			Vector,
 			Pointer,
 			Struct,
 			Array,
@@ -141,6 +145,8 @@ namespace {
 
 	struct ShaderRequirements {
 		bool				  needs_int64							  = false;
+		bool				  needs_buffer_int64_atomics			  = false;
+		bool				  needs_shared_int64_atomics			  = false;
 		bool				  needs_int16							  = false;
 		bool				  needs_int8							  = false;
 		bool				  needs_float16							  = false;
@@ -162,10 +168,36 @@ namespace {
 		bool				  needs_shared_float64_atomic_add		  = false;
 		bool				  needs_image_float32_atomics			  = false;
 		bool				  needs_image_float32_atomic_add		  = false;
+		bool				  uses_shader_atomic_float2			  = false;
+		bool				  needs_buffer_float16_atomic_add	  = false;
+		bool				  needs_shared_float16_atomic_add	  = false;
+		bool				  needs_buffer_float16_atomic_min_max = false;
+		bool				  needs_buffer_float32_atomic_min_max = false;
+		bool				  needs_buffer_float64_atomic_min_max = false;
+		bool				  needs_shared_float16_atomic_min_max = false;
+		bool				  needs_shared_float32_atomic_min_max = false;
+		bool				  needs_shared_float64_atomic_min_max = false;
+		bool				  needs_image_float32_atomic_min_max  = false;
 		bool				  needs_shader_float16_vector_atomics	  = false;
 		bool				  needs_shader_image_int64_atomics		  = false;
 		bool				  needs_shader_uniform_buffer_unsized_array = false;
 		bool				  needs_shader_float_controls2			  = false;
+		bool				  needs_scalar_block_layout			  = false;
+		bool				  needs_shader_subgroup_extended_types = false;
+		bool				  uses_spv_8bit_storage				  = false;
+		bool				  uses_spv_16bit_storage				  = false;
+		bool				  uses_storage_buffer_storage_class	  = false;
+		bool				  uses_descriptor_indexing			  = false;
+		bool				  uses_vulkan_memory_model			  = false;
+		bool				  uses_device_group					  = false;
+		bool				  uses_non_semantic_info				  = false;
+		bool				  uses_legacy_subgroup_ballot		  = false;
+		bool				  uses_legacy_subgroup_vote			  = false;
+		uint8_t				  denorm_preserve_widths				  = 0;
+		uint8_t				  denorm_flush_to_zero_widths		  = 0;
+		uint8_t				  signed_zero_inf_nan_preserve_widths = 0;
+		uint8_t				  rounding_mode_rte_widths			  = 0;
+		uint8_t				  rounding_mode_rtz_widths			  = 0;
 		bool				  needs_shader_expect_assume			  = false;
 		bool				  needs_compute_derivative_group_quads	  = false;
 		bool				  needs_compute_derivative_group_linear	  = false;
@@ -185,6 +217,10 @@ namespace {
 		bool				  needs_storage_buffer_array_nonuniform	  = false;
 		bool				  needs_storage_image_array_nonuniform	  = false;
 		bool				  needs_input_attachment_array_nonuniform = false;
+		bool				  needs_uniform_texel_buffer_array_dynamic = false;
+		bool				  needs_storage_texel_buffer_array_dynamic = false;
+		bool				  needs_uniform_texel_buffer_array_nonuniform = false;
+		bool				  needs_storage_texel_buffer_array_nonuniform = false;
 		bool				  needs_physical_storage_buffer_addresses = false;
 		bool				  needs_shader_untyped_pointers			  = false;
 		bool				  needs_descriptor_heap					  = false;
@@ -204,6 +240,10 @@ namespace {
 		bool				  needs_bfloat16_dot_product			  = false;
 		bool				  needs_bfloat16_cooperative_matrix		  = false;
 		bool				  needs_ray_query						  = false;
+		bool				  needs_ray_tracing_maintenance1	  = false;
+		bool				  needs_ray_query_position_fetch	  = false;
+		bool				  needs_shader_float8				  = false;
+		bool				  needs_shader_float8_cooperative_matrix = false;
 		bool				  uses_shader_clock						  = false;
 		bool				  needs_shader_device_clock				  = false;
 		bool				  needs_shader_subgroup_clock			  = false;
@@ -234,6 +274,10 @@ namespace {
 				return "Matrix"sv;
 			case SpvCapabilityShader:
 				return "Shader"sv;
+			case SpvCapabilityImageQuery:
+				return "ImageQuery"sv;
+			case SpvCapabilityDerivativeControl:
+				return "DerivativeControl"sv;
 			case SpvCapabilityInt64:
 				return "Int64"sv;
 			case SpvCapabilityInt16:
@@ -254,6 +298,14 @@ namespace {
 				return "AtomicFloat32AddEXT"sv;
 			case SpvCapabilityAtomicFloat64AddEXT:
 				return "AtomicFloat64AddEXT"sv;
+			case SpvCapabilityAtomicFloat16AddEXT:
+				return "AtomicFloat16AddEXT"sv;
+			case SpvCapabilityAtomicFloat16MinMaxEXT:
+				return "AtomicFloat16MinMaxEXT"sv;
+			case SpvCapabilityAtomicFloat32MinMaxEXT:
+				return "AtomicFloat32MinMaxEXT"sv;
+			case SpvCapabilityAtomicFloat64MinMaxEXT:
+				return "AtomicFloat64MinMaxEXT"sv;
 			case SpvCapabilityAtomicFloat16VectorNV:
 				return "AtomicFloat16VectorNV"sv;
 			case SpvCapabilityInt64ImageEXT:
@@ -270,6 +322,16 @@ namespace {
 				return "UniformAndStorageBuffer16BitAccess"sv;
 			case SpvCapabilityStoragePushConstant16:
 				return "StoragePushConstant16"sv;
+			case SpvCapabilityDenormPreserve:
+				return "DenormPreserve"sv;
+			case SpvCapabilityDenormFlushToZero:
+				return "DenormFlushToZero"sv;
+			case SpvCapabilitySignedZeroInfNanPreserve:
+				return "SignedZeroInfNanPreserve"sv;
+			case SpvCapabilityRoundingModeRTE:
+				return "RoundingModeRTE"sv;
+			case SpvCapabilityRoundingModeRTZ:
+				return "RoundingModeRTZ"sv;
 			case SpvCapabilityRuntimeDescriptorArray:
 				return "RuntimeDescriptorArray"sv;
 			case SpvCapabilityUniformBufferArrayNonUniformIndexing:
@@ -282,6 +344,14 @@ namespace {
 				return "StorageImageArrayNonUniformIndexing"sv;
 			case SpvCapabilityInputAttachmentArrayNonUniformIndexing:
 				return "InputAttachmentArrayNonUniformIndexing"sv;
+			case SpvCapabilityUniformTexelBufferArrayDynamicIndexing:
+				return "UniformTexelBufferArrayDynamicIndexing"sv;
+			case SpvCapabilityStorageTexelBufferArrayDynamicIndexing:
+				return "StorageTexelBufferArrayDynamicIndexing"sv;
+			case SpvCapabilityUniformTexelBufferArrayNonUniformIndexing:
+				return "UniformTexelBufferArrayNonUniformIndexing"sv;
+			case SpvCapabilityStorageTexelBufferArrayNonUniformIndexing:
+				return "StorageTexelBufferArrayNonUniformIndexing"sv;
 			case SpvCapabilityPhysicalStorageBufferAddresses:
 				return "PhysicalStorageBufferAddresses"sv;
 			case SpvCapabilityUntypedPointersKHR:
@@ -310,6 +380,38 @@ namespace {
 				return "RayQueryKHR"sv;
 			case SpvCapabilityRayCullMaskKHR:
 				return "RayCullMaskKHR"sv;
+			case SpvCapabilityRayTraversalPrimitiveCullingKHR:
+				return "RayTraversalPrimitiveCullingKHR"sv;
+			case SpvCapabilityRayQueryPositionFetchKHR:
+				return "RayQueryPositionFetchKHR"sv;
+			case SpvCapabilityFloat8EXT:
+				return "Float8EXT"sv;
+			case SpvCapabilityFloat8CooperativeMatrixEXT:
+				return "Float8CooperativeMatrixEXT"sv;
+			case SpvCapabilityDeviceGroup:
+				return "DeviceGroup"sv;
+			case SpvCapabilitySubgroupBallotKHR:
+				return "SubgroupBallotKHR"sv;
+			case SpvCapabilitySubgroupVoteKHR:
+				return "SubgroupVoteKHR"sv;
+			case SpvCapabilityVariablePointersStorageBuffer:
+				return "VariablePointersStorageBuffer"sv;
+			case SpvCapabilityWorkgroupMemoryExplicitLayoutKHR:
+				return "WorkgroupMemoryExplicitLayoutKHR"sv;
+			case SpvCapabilityWorkgroupMemoryExplicitLayout8BitAccessKHR:
+				return "WorkgroupMemoryExplicitLayout8BitAccessKHR"sv;
+			case SpvCapabilityWorkgroupMemoryExplicitLayout16BitAccessKHR:
+				return "WorkgroupMemoryExplicitLayout16BitAccessKHR"sv;
+			case SpvCapabilityComputeDerivativeGroupQuadsKHR:
+				return "ComputeDerivativeGroupQuadsKHR"sv;
+			case SpvCapabilityComputeDerivativeGroupLinearKHR:
+				return "ComputeDerivativeGroupLinearKHR"sv;
+			case SpvCapabilityQuadControlKHR:
+				return "QuadControlKHR"sv;
+			case SpvCapabilityConstantDataKHR:
+				return "ConstantDataKHR"sv;
+			case SpvCapabilityReplicatedCompositesEXT:
+				return "ReplicatedCompositesEXT"sv;
 			case SpvCapabilityDotProductInputAll:
 				return "DotProductInputAll"sv;
 			case SpvCapabilityDotProductInput4x8Bit:
@@ -404,6 +506,14 @@ namespace {
 					break;
 			}
 		};
+		auto float_width_bit = [](uint32_t width) -> uint8_t {
+			switch (width) {
+				case 16: return 1U;
+				case 32: return 2U;
+				case 64: return 4U;
+				default: return 0U;
+			}
+		};
 
 		auto pointer_storage_class = [&](uint32_t pointer_id) -> std::optional<uint32_t> {
 			auto const value_it = value_types.find(pointer_id);
@@ -419,13 +529,19 @@ namespace {
 			auto const type_it = types.find(type_id);
 			if (type_it == types.end() || type_it->second.kind != TypeInfo::Kind::Float) { return; }
 			uint32_t const width = type_it->second.bit_width;
-			if (width != 32 && width != 64) { return; }
-
-			req.uses_shader_atomic_float = true;
 			std::optional<uint32_t> const storage = pointer_storage_class(pointer_id);
 			bool const is_shared = storage.has_value() && *storage == SpvStorageClassWorkgroup;
 			bool const is_image  = storage.has_value() && *storage == SpvStorageClassImage;
 			bool const is_buffer = storage.has_value() && !is_shared && !is_image;
+			if (width == 16 && add) {
+				req.uses_shader_atomic_float2 = true;
+				if (!storage.has_value() || is_buffer) { req.needs_buffer_float16_atomic_add = true; }
+				if (!storage.has_value() || is_shared) { req.needs_shared_float16_atomic_add = true; }
+				return;
+			}
+			if (width != 32 && width != 64) { return; }
+
+			req.uses_shader_atomic_float = true;
 
 			if (width == 32) {
 				if (!storage.has_value() || is_buffer) {
@@ -452,6 +568,56 @@ namespace {
 			}
 		};
 
+		auto mark_atomic_float_min_max = [&](uint32_t type_id, uint32_t pointer_id) {
+			auto const type_it = types.find(type_id);
+			if (type_it == types.end() || type_it->second.kind != TypeInfo::Kind::Float) { return; }
+			std::optional<uint32_t> const storage = pointer_storage_class(pointer_id);
+			bool const is_shared = storage.has_value() && *storage == SpvStorageClassWorkgroup;
+			bool const is_image  = storage.has_value() && *storage == SpvStorageClassImage;
+			bool const is_buffer = storage.has_value() && !is_shared && !is_image;
+			req.uses_shader_atomic_float2 = true;
+			switch (type_it->second.bit_width) {
+				case 16:
+					if (!storage.has_value() || is_buffer) { req.needs_buffer_float16_atomic_min_max = true; }
+					if (!storage.has_value() || is_shared) { req.needs_shared_float16_atomic_min_max = true; }
+					break;
+				case 32:
+					if (!storage.has_value() || is_buffer) { req.needs_buffer_float32_atomic_min_max = true; }
+					if (!storage.has_value() || is_shared) { req.needs_shared_float32_atomic_min_max = true; }
+					if (!storage.has_value() || is_image) { req.needs_image_float32_atomic_min_max = true; }
+					break;
+				case 64:
+					if (!storage.has_value() || is_buffer) { req.needs_buffer_float64_atomic_min_max = true; }
+					if (!storage.has_value() || is_shared) { req.needs_shared_float64_atomic_min_max = true; }
+					break;
+				default:
+					break;
+			}
+		};
+
+		auto mark_atomic_int64 = [&](uint32_t type_id, uint32_t pointer_id) {
+			auto const type_it = types.find(type_id);
+			if (type_it == types.end() || type_it->second.kind != TypeInfo::Kind::Int ||
+				type_it->second.bit_width != 64) {
+				return;
+			}
+			std::optional<uint32_t> const storage = pointer_storage_class(pointer_id);
+			bool const is_shared = storage.has_value() && *storage == SpvStorageClassWorkgroup;
+			if (!storage.has_value() || !is_shared) { req.needs_buffer_int64_atomics = true; }
+			if (!storage.has_value() || is_shared) { req.needs_shared_int64_atomics = true; }
+		};
+
+		auto type_is_subgroup_extended = [&](uint32_t type_id) {
+			auto type_it = types.find(type_id);
+			if (type_it == types.end()) { return false; }
+			if (type_it->second.kind == TypeInfo::Kind::Vector) {
+				type_it = types.find(type_it->second.elem_type);
+				if (type_it == types.end()) { return false; }
+			}
+			return (type_it->second.kind == TypeInfo::Kind::Int && type_it->second.bit_width != 32) ||
+				   (type_it->second.kind == TypeInfo::Kind::Float && type_it->second.bit_width != 32);
+		};
+
 		size_t idx = 5;
 		while (idx < spirv.size()) {
 			uint32_t const word0 = spirv[idx];
@@ -462,9 +628,18 @@ namespace {
 
 			if (op == SpvOpCapability && wc >= 2) {
 				switch (w[1]) {
-					case SpvCapabilityMatrix:
-					case SpvCapabilityShader:
-						break;
+				case SpvCapabilityMatrix:
+				case SpvCapabilityShader:
+				case SpvCapabilityImageQuery:
+				case SpvCapabilityDerivativeControl:
+				case SpvCapabilityDenormPreserve:
+				case SpvCapabilityDenormFlushToZero:
+				case SpvCapabilitySignedZeroInfNanPreserve:
+				case SpvCapabilityRoundingModeRTE:
+				case SpvCapabilityRoundingModeRTZ:
+				case SpvCapabilityDeviceGroup:
+					// Core Vulkan 1.0 shader capability with no optional device feature.
+					break;
 					case SpvCapabilityGroupNonUniform:
 						req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_BASIC_BIT;
 						break;
@@ -487,6 +662,9 @@ namespace {
 					case SpvCapabilityFloat64:
 						req.needs_float64 = true;
 						break;
+					case SpvCapabilityShaderClockKHR:
+						req.uses_shader_clock = true;
+						break;
 					case SpvCapabilityFMAKHR:
 						req.uses_shader_fma = true;
 						break;
@@ -499,6 +677,14 @@ namespace {
 					case SpvCapabilityAtomicFloat32AddEXT:
 					case SpvCapabilityAtomicFloat64AddEXT:
 						req.uses_shader_atomic_float = true;
+						break;
+					case SpvCapabilityAtomicFloat16AddEXT:
+						req.uses_shader_atomic_float2 = true;
+						break;
+					case SpvCapabilityAtomicFloat16MinMaxEXT:
+					case SpvCapabilityAtomicFloat32MinMaxEXT:
+					case SpvCapabilityAtomicFloat64MinMaxEXT:
+						req.uses_shader_atomic_float2 = true;
 						break;
 					case SpvCapabilityAtomicFloat16VectorNV:
 						req.needs_shader_float16_vector_atomics = true;
@@ -557,6 +743,18 @@ namespace {
 						break;
 					case SpvCapabilityInputAttachmentArrayNonUniformIndexing:
 						req.needs_input_attachment_array_nonuniform = true;
+						break;
+					case SpvCapabilityUniformTexelBufferArrayDynamicIndexing:
+						req.needs_uniform_texel_buffer_array_dynamic = true;
+						break;
+					case SpvCapabilityStorageTexelBufferArrayDynamicIndexing:
+						req.needs_storage_texel_buffer_array_dynamic = true;
+						break;
+					case SpvCapabilityUniformTexelBufferArrayNonUniformIndexing:
+						req.needs_uniform_texel_buffer_array_nonuniform = true;
+						break;
+					case SpvCapabilityStorageTexelBufferArrayNonUniformIndexing:
+						req.needs_storage_texel_buffer_array_nonuniform = true;
 						break;
 					case SpvCapabilityPhysicalStorageBufferAddresses:
 						req.needs_physical_storage_buffer_addresses = true;
@@ -620,13 +818,29 @@ namespace {
 						break;
 					case SpvCapabilityRayQueryProvisionalKHR:
 					case SpvCapabilityRayQueryKHR:
+					case SpvCapabilityRayTraversalPrimitiveCullingKHR:
+						req.needs_ray_query = true;
+						break;
 					case SpvCapabilityRayCullMaskKHR:
 						req.needs_ray_query = true;
+						req.needs_ray_tracing_maintenance1 = true;
+						break;
+					case SpvCapabilityRayQueryPositionFetchKHR:
+						req.needs_ray_query = true;
+						req.needs_ray_query_position_fetch = true;
+						break;
+					case SpvCapabilityFloat8EXT:
+						req.needs_shader_float8 = true;
+						break;
+					case SpvCapabilityFloat8CooperativeMatrixEXT:
+						req.needs_shader_float8_cooperative_matrix = true;
+						req.uses_cooperative_matrix = true;
 						break;
 					case SpvCapabilityCooperativeMatrixKHR:
 						req.uses_cooperative_matrix = true;
 						break;
 					case SpvCapabilityGroupNonUniformVote:
+					case SpvCapabilitySubgroupVoteKHR:
 						req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_BASIC_BIT;
 						req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_VOTE_BIT;
 						break;
@@ -635,6 +849,7 @@ namespace {
 						req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
 						break;
 					case SpvCapabilityGroupNonUniformBallot:
+					case SpvCapabilitySubgroupBallotKHR:
 						req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_BASIC_BIT;
 						req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_BALLOT_BIT;
 						break;
@@ -671,15 +886,38 @@ namespace {
 					req.needs_shader_subgroup_uniform_control_flow = true;
 				} else if (w[2] == SpvExecutionModeMaximallyReconvergesKHR) {
 					req.needs_shader_maximal_reconvergence = true;
+				} else if (wc >= 4 && w[2] == SpvExecutionModeDenormPreserve) {
+					req.denorm_preserve_widths |= float_width_bit(w[3]);
+				} else if (wc >= 4 && w[2] == SpvExecutionModeDenormFlushToZero) {
+					req.denorm_flush_to_zero_widths |= float_width_bit(w[3]);
+				} else if (wc >= 4 && w[2] == SpvExecutionModeSignedZeroInfNanPreserve) {
+					req.signed_zero_inf_nan_preserve_widths |= float_width_bit(w[3]);
+				} else if (wc >= 4 && w[2] == SpvExecutionModeRoundingModeRTE) {
+					req.rounding_mode_rte_widths |= float_width_bit(w[3]);
+				} else if (wc >= 4 && w[2] == SpvExecutionModeRoundingModeRTZ) {
+					req.rounding_mode_rtz_widths |= float_width_bit(w[3]);
 				}
 			} else if (op == SpvOpGroupNonUniformRotateKHR) {
 				req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_BASIC_BIT;
 				req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_ROTATE_BIT;
 				if (wc >= 7) { req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_ROTATE_CLUSTERED_BIT; }
+			} else if (op == SpvOpSourceExtension && wc >= 2) {
+				std::string const ext = decode_spirv_string(&w[1], static_cast<uint16_t>(wc - 1));
+				if (ext == "GL_EXT_scalar_block_layout") { req.needs_scalar_block_layout = true; }
 			} else if (op == SpvOpExtension && wc >= 2) {
 				std::string const ext = decode_spirv_string(&w[1], static_cast<uint16_t>(wc - 1));
 				if (ext == "SPV_KHR_shader_clock") {
 					req.uses_shader_clock = true;
+				} else if (ext == "SPV_KHR_8bit_storage") {
+					req.uses_spv_8bit_storage = true;
+				} else if (ext == "SPV_KHR_16bit_storage") {
+					req.uses_spv_16bit_storage = true;
+				} else if (ext == "SPV_KHR_float_controls") {
+					// Capabilities and execution modes carry the concrete requirements.
+				} else if (ext == "SPV_KHR_non_semantic_info") {
+					req.uses_non_semantic_info = true;
+				} else if (ext == "SPV_KHR_device_group") {
+					req.uses_device_group = true;
 				} else if (ext == "SPV_KHR_cooperative_matrix") {
 					req.uses_cooperative_matrix = true;
 				} else if (ext == "SPV_KHR_integer_dot_product") {
@@ -687,9 +925,26 @@ namespace {
 				} else if (ext == "SPV_KHR_bfloat16") {
 					// Fine to accept extension here; capability parsing determines exact feature bits.
 				} else if (ext == "SPV_KHR_storage_buffer_storage_class") {
-					// Legacy storage class extension; no extra runtime feature gate needed here.
+					req.uses_storage_buffer_storage_class = true;
+				} else if (ext == "SPV_EXT_descriptor_indexing") {
+					req.uses_descriptor_indexing = true;
+				} else if (ext == "SPV_KHR_vulkan_memory_model") {
+					req.uses_vulkan_memory_model = true;
+				} else if (ext == "SPV_KHR_physical_storage_buffer" ||
+						   ext == "SPV_EXT_physical_storage_buffer") {
+					// Capabilities carry the exact device feature or subgroup-operation requirements.
+				} else if (ext == "SPV_KHR_shader_ballot") {
+					req.uses_legacy_subgroup_ballot = true;
+				} else if (ext == "SPV_KHR_subgroup_vote") {
+					req.uses_legacy_subgroup_vote = true;
 				} else if (ext == "SPV_KHR_ray_query") {
 					req.needs_ray_query = true;
+				} else if (ext == "SPV_KHR_ray_cull_mask") {
+					req.needs_ray_query = true;
+					req.needs_ray_tracing_maintenance1 = true;
+				} else if (ext == "SPV_KHR_ray_tracing_position_fetch") {
+					req.needs_ray_query = true;
+					req.needs_ray_query_position_fetch = true;
 				} else if (ext == "SPV_KHR_untyped_pointers") {
 					req.needs_shader_untyped_pointers = true;
 				} else if (ext == "SPV_EXT_descriptor_heap") {
@@ -703,10 +958,12 @@ namespace {
 				} else if (ext == "SPV_KHR_compute_shader_derivatives" ||
 						   ext == "SPV_NV_compute_shader_derivatives") {
 					// The exact quads/linear requirement is represented by capabilities.
-				} else if (ext == "SPV_KHR_shader_maximal_reconvergence") {
+				} else if (ext == "SPV_KHR_maximal_reconvergence") {
 					req.needs_shader_maximal_reconvergence = true;
 				} else if (ext == "SPV_KHR_quad_control") {
 					req.needs_shader_quad_control = true;
+				} else if (ext == "SPV_KHR_subgroup_rotate") {
+					// The exact rotate/clustered requirement is represented by capabilities.
 				} else if (ext == "SPV_KHR_subgroup_uniform_control_flow") {
 					req.needs_shader_subgroup_uniform_control_flow = true;
 				} else if (ext == "SPV_KHR_workgroup_memory_explicit_layout") {
@@ -729,6 +986,11 @@ namespace {
 					req.needs_shader_split_barrier = true;
 				} else if (ext == "SPV_EXT_shader_atomic_float_add") {
 					req.uses_shader_atomic_float = true;
+				} else if (ext == "SPV_EXT_shader_atomic_float16_add" ||
+						   ext == "SPV_EXT_shader_atomic_float_min_max") {
+					req.uses_shader_atomic_float2 = true;
+				} else if (ext == "SPV_EXT_float8") {
+					// Capabilities distinguish scalar float8 from cooperative-matrix support.
 				} else if (ext == "SPV_NV_shader_atomic_fp16_vector") {
 					req.needs_shader_float16_vector_atomics = true;
 				} else if (ext == "SPV_EXT_shader_image_int64") {
@@ -736,6 +998,16 @@ namespace {
 				} else {
 					req.unhandled_extensions.insert(ext);
 				}
+			} else if (op == SpvOpTypeVector && wc >= 4) {
+				TypeInfo type;
+				type.kind	  = TypeInfo::Kind::Vector;
+				type.elem_type = w[2];
+				types[w[1]]	  = std::move(type);
+			} else if (op == SpvOpTypeInt && wc >= 4) {
+				TypeInfo type;
+				type.kind	  = TypeInfo::Kind::Int;
+				type.bit_width = w[2];
+				types[w[1]]	  = std::move(type);
 			} else if (op == SpvOpTypeFloat && wc >= 3) {
 				TypeInfo type;
 				type.kind		= TypeInfo::Kind::Float;
@@ -773,15 +1045,19 @@ namespace {
 			} else if (op == SpvOpAtomicFAddEXT && wc >= 4) {
 				value_types[w[2]] = w[1];
 				mark_atomic_float(w[1], w[3], true);
-			} else if ((op == SpvOpAtomicLoad || op == SpvOpAtomicExchange || op == SpvOpAtomicCompareExchange ||
-						op == SpvOpAtomicCompareExchangeWeak) &&
+			} else if ((op == SpvOpAtomicFMinEXT || op == SpvOpAtomicFMaxEXT) && wc >= 4) {
+				value_types[w[2]] = w[1];
+				mark_atomic_float_min_max(w[1], w[3]);
+			} else if ((op == SpvOpAtomicLoad || (op >= SpvOpAtomicExchange && op <= SpvOpAtomicXor)) &&
 					   wc >= 4) {
 				value_types[w[2]] = w[1];
 				mark_atomic_float(w[1], w[3], false);
+				mark_atomic_int64(w[1], w[3]);
 			} else if (op == SpvOpAtomicStore && wc >= 5) {
 				auto const value_type_it = value_types.find(w[4]);
 				if (value_type_it != value_types.end()) {
 					mark_atomic_float(value_type_it->second, w[1], false);
+					mark_atomic_int64(value_type_it->second, w[1]);
 				}
 			} else if (op == SpvOpConstant && wc >= 4) {
 				constants[w[2]] = w[3];
@@ -790,7 +1066,23 @@ namespace {
 				read_clock_scope_ids.push_back(w[3]);
 				req.uses_shader_clock = true;
 			}
+			bool const is_group_nonuniform =
+					(op >= SpvOpGroupNonUniformElect && op <= SpvOpGroupNonUniformQuadSwap) ||
+					op == SpvOpGroupNonUniformRotateKHR || op == SpvOpGroupNonUniformQuadAllKHR ||
+					op == SpvOpGroupNonUniformQuadAnyKHR || op == SpvOpGroupNonUniformPartitionEXT;
+			if (is_group_nonuniform && wc >= 3) {
+				if (type_is_subgroup_extended(w[1])) { req.needs_shader_subgroup_extended_types = true; }
+				for (uint16_t operand = 3; operand < wc; ++operand) {
+					auto const value_type_it = value_types.find(w[operand]);
+					if (value_type_it != value_types.end() && type_is_subgroup_extended(value_type_it->second)) {
+						req.needs_shader_subgroup_extended_types = true;
+					}
+				}
+			}
 			idx += wc;
+		}
+		if (req.needs_scalar_block_layout && req.needs_workgroup_memory_explicit_layout) {
+			req.needs_workgroup_memory_explicit_layout_scalar = true;
 		}
 
 		for (const VariableInfo &variable: variables) {
@@ -1075,6 +1367,22 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 	out += fmt::format("device.device_id={}\n", props.deviceID);
 	out += fmt::format("device.api_version={}.{}.{}\n", VK_API_VERSION_MAJOR(props.apiVersion),
 					   VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion));
+	uint32_t advertised_extension_count = 0;
+	if (vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &advertised_extension_count, nullptr) ==
+		VK_SUCCESS) {
+		std::vector<VkExtensionProperties> advertised_extensions(advertised_extension_count);
+		if (vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &advertised_extension_count,
+										 advertised_extensions.data()) == VK_SUCCESS) {
+			std::ranges::sort(advertised_extensions,
+					  [](const VkExtensionProperties &a, const VkExtensionProperties &b) {
+						  return std::strcmp(a.extensionName, b.extensionName) < 0;
+					  });
+			out += fmt::format("advertised_extension_count={}\n", advertised_extension_count);
+			for (const auto &extension: advertised_extensions) {
+				out += fmt::format("advertised_extension.{}={}\n", extension.extensionName, extension.specVersion);
+			}
+		}
+	}
 	out += fmt::format("limits.max_compute_shared_memory_size={}\n", props.limits.maxComputeSharedMemorySize);
 	out += fmt::format("limits.max_compute_work_group_invocations={}\n", props.limits.maxComputeWorkGroupInvocations);
 	out += fmt::format("limits.max_compute_work_group_size={},{},{}\n", props.limits.maxComputeWorkGroupSize[0],
@@ -1110,9 +1418,29 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 			.pNext	  = nullptr,
 			.rayQuery = VK_FALSE,
 	};
+	VkPhysicalDeviceRayTracingMaintenance1FeaturesKHR ray_tracing_maintenance1_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_MAINTENANCE_1_FEATURES_KHR,
+			.pNext = &ray_query_features,
+			.rayTracingMaintenance1 = VK_FALSE,
+			.rayTracingPipelineTraceRaysIndirect2 = VK_FALSE,
+	};
+	VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR ray_tracing_position_fetch_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR,
+			.pNext = &ray_tracing_maintenance1_features,
+			.rayTracingPositionFetch = VK_FALSE,
+	};
+	VkPhysicalDeviceShaderFloat8FeaturesEXT shader_float8_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT,
+			.pNext = &ray_tracing_position_fetch_features,
+			.shaderFloat8 = VK_FALSE,
+			.shaderFloat8CooperativeMatrix = VK_FALSE,
+	};
+	VkPhysicalDeviceShaderAtomicFloat2FeaturesEXT atomic_float2_features{};
+	atomic_float2_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_2_FEATURES_EXT;
+	atomic_float2_features.pNext = &shader_float8_features;
 	VkPhysicalDeviceShaderUniformBufferUnsizedArrayFeaturesEXT uniform_buffer_unsized_array_features = {
 			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_UNIFORM_BUFFER_UNSIZED_ARRAY_FEATURES_EXT,
-			.pNext = &ray_query_features,
+			.pNext = &atomic_float2_features,
 			.shaderUniformBufferUnsizedArray = VK_FALSE,
 	};
 	VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT image_atomic_int64_features = {
@@ -1247,9 +1575,20 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 			.pNext				= &shader_float_controls2_features,
 			.shaderExpectAssume = VK_FALSE,
 	};
+	VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures shader_subgroup_extended_types_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_EXTENDED_TYPES_FEATURES,
+			.pNext = &shader_expect_assume_features,
+			.shaderSubgroupExtendedTypes = VK_FALSE,
+	};
+	VkPhysicalDeviceShaderAtomicInt64Features shader_atomic_int64_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES,
+			.pNext = &shader_subgroup_extended_types_features,
+			.shaderBufferInt64Atomics = VK_FALSE,
+			.shaderSharedInt64Atomics = VK_FALSE,
+	};
 	VkPhysicalDeviceVulkan14Features vk14 = {
 			.sType									= VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,
-			.pNext									= &shader_expect_assume_features,
+			.pNext									= &shader_atomic_int64_features,
 			.globalPriorityQuery					= VK_FALSE,
 			.shaderSubgroupRotate					= VK_FALSE,
 			.shaderSubgroupRotateClustered			= VK_FALSE,
@@ -1303,17 +1642,52 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 			.features = {},
 	};
 	vkGetPhysicalDeviceFeatures2(physical_device, &feat2);
+	bool const has_vulkan_1_2 = props.apiVersion >= VK_API_VERSION_1_2;
 	bool const has_vulkan_1_4 = props.apiVersion >= VK_API_VERSION_1_4;
 
+	VkPhysicalDeviceFloatControlsProperties float_controls_props{};
+	float_controls_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES;
+	float_controls_props.pNext = nullptr;
 	VkPhysicalDeviceSubgroupSizeControlProperties subgroup_size_props{};
 	subgroup_size_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES;
-	subgroup_size_props.pNext = nullptr;
+	subgroup_size_props.pNext = &float_controls_props;
 	VkPhysicalDeviceProperties2 props_ext2{};
 	props_ext2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 	props_ext2.pNext = &subgroup_size_props;
 	vkGetPhysicalDeviceProperties2(physical_device, &props_ext2);
+	auto append_float_controls = [&](std::string_view mode, VkBool32 f16, VkBool32 f32, VkBool32 f64) {
+		out += fmt::format("float_controls.{}.float16={}\n", mode, f16 == VK_TRUE ? "true" : "false");
+		out += fmt::format("float_controls.{}.float32={}\n", mode, f32 == VK_TRUE ? "true" : "false");
+		out += fmt::format("float_controls.{}.float64={}\n", mode, f64 == VK_TRUE ? "true" : "false");
+	};
+	append_float_controls("denorm_preserve", float_controls_props.shaderDenormPreserveFloat16,
+					  float_controls_props.shaderDenormPreserveFloat32,
+					  float_controls_props.shaderDenormPreserveFloat64);
+	append_float_controls("denorm_flush_to_zero", float_controls_props.shaderDenormFlushToZeroFloat16,
+					  float_controls_props.shaderDenormFlushToZeroFloat32,
+					  float_controls_props.shaderDenormFlushToZeroFloat64);
+	append_float_controls("signed_zero_inf_nan_preserve",
+					  float_controls_props.shaderSignedZeroInfNanPreserveFloat16,
+					  float_controls_props.shaderSignedZeroInfNanPreserveFloat32,
+					  float_controls_props.shaderSignedZeroInfNanPreserveFloat64);
+	append_float_controls("rounding_mode_rte", float_controls_props.shaderRoundingModeRTEFloat16,
+					  float_controls_props.shaderRoundingModeRTEFloat32,
+					  float_controls_props.shaderRoundingModeRTEFloat64);
+	append_float_controls("rounding_mode_rtz", float_controls_props.shaderRoundingModeRTZFloat16,
+					  float_controls_props.shaderRoundingModeRTZFloat32,
+					  float_controls_props.shaderRoundingModeRTZFloat64);
 
 	out += fmt::format("feature.shader_int64={}\n", feat2.features.shaderInt64 == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_buffer_int64_atomics={}\n",
+					   (has_vulkan_1_2 ? vk12.shaderBufferInt64Atomics
+									 : shader_atomic_int64_features.shaderBufferInt64Atomics) == VK_TRUE
+						   ? "true"
+						   : "false");
+	out += fmt::format("feature.shader_shared_int64_atomics={}\n",
+					   (has_vulkan_1_2 ? vk12.shaderSharedInt64Atomics
+									 : shader_atomic_int64_features.shaderSharedInt64Atomics) == VK_TRUE
+						   ? "true"
+						   : "false");
 	out += fmt::format("feature.shader_int16={}\n", feat2.features.shaderInt16 == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.shader_float64={}\n", feat2.features.shaderFloat64 == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.storage_buffer_16bit_access={}\n",
@@ -1341,6 +1715,7 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 	out += fmt::format("feature.storage_push_constant_8={}\n", vk12.storagePushConstant8 == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.runtime_descriptor_array={}\n",
 					   vk12.runtimeDescriptorArray == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.scalar_block_layout={}\n", vk12.scalarBlockLayout == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.vulkan_memory_model={}\n", vk12.vulkanMemoryModel == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.vulkan_memory_model_device_scope={}\n",
 					   vk12.vulkanMemoryModelDeviceScope == VK_TRUE ? "true" : "false");
@@ -1354,6 +1729,14 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 					   vk12.shaderStorageImageArrayNonUniformIndexing == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.shader_input_attachment_array_nonuniform_indexing={}\n",
 					   vk12.shaderInputAttachmentArrayNonUniformIndexing == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_uniform_texel_buffer_array_dynamic_indexing={}\n",
+					   vk12.shaderUniformTexelBufferArrayDynamicIndexing == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_storage_texel_buffer_array_dynamic_indexing={}\n",
+					   vk12.shaderStorageTexelBufferArrayDynamicIndexing == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_uniform_texel_buffer_array_nonuniform_indexing={}\n",
+					   vk12.shaderUniformTexelBufferArrayNonUniformIndexing == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_storage_texel_buffer_array_nonuniform_indexing={}\n",
+					   vk12.shaderStorageTexelBufferArrayNonUniformIndexing == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.buffer_device_address={}\n", vk12.bufferDeviceAddress == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.shader_untyped_pointers={}\n",
 					   untyped_ptr_features.shaderUntypedPointers == VK_TRUE ? "true" : "false");
@@ -1384,6 +1767,14 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 	out += fmt::format("feature.acceleration_structure={}\n",
 					   accel_struct_features.accelerationStructure == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.ray_query={}\n", ray_query_features.rayQuery == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.ray_tracing_maintenance1={}\n",
+					   ray_tracing_maintenance1_features.rayTracingMaintenance1 == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.ray_tracing_position_fetch={}\n",
+					   ray_tracing_position_fetch_features.rayTracingPositionFetch == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_float8={}\n",
+					   shader_float8_features.shaderFloat8 == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_float8_cooperative_matrix={}\n",
+					   shader_float8_features.shaderFloat8CooperativeMatrix == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.compute_derivative_group_quads={}\n",
 					   compute_derivatives_features.computeDerivativeGroupQuads == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.compute_derivative_group_linear={}\n",
@@ -1426,6 +1817,24 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 					   atomic_float_features.shaderBufferFloat32Atomics == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.shader_buffer_float32_atomic_add={}\n",
 					   atomic_float_features.shaderBufferFloat32AtomicAdd == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_buffer_float16_atomic_add={}\n",
+					   atomic_float2_features.shaderBufferFloat16AtomicAdd == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_shared_float16_atomic_add={}\n",
+					   atomic_float2_features.shaderSharedFloat16AtomicAdd == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_buffer_float16_atomic_min_max={}\n",
+					   atomic_float2_features.shaderBufferFloat16AtomicMinMax == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_buffer_float32_atomic_min_max={}\n",
+					   atomic_float2_features.shaderBufferFloat32AtomicMinMax == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_buffer_float64_atomic_min_max={}\n",
+					   atomic_float2_features.shaderBufferFloat64AtomicMinMax == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_shared_float16_atomic_min_max={}\n",
+					   atomic_float2_features.shaderSharedFloat16AtomicMinMax == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_shared_float32_atomic_min_max={}\n",
+					   atomic_float2_features.shaderSharedFloat32AtomicMinMax == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_shared_float64_atomic_min_max={}\n",
+					   atomic_float2_features.shaderSharedFloat64AtomicMinMax == VK_TRUE ? "true" : "false");
+	out += fmt::format("feature.shader_image_float32_atomic_min_max={}\n",
+					   atomic_float2_features.shaderImageFloat32AtomicMinMax == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.shader_buffer_float64_atomics={}\n",
 					   atomic_float_features.shaderBufferFloat64Atomics == VK_TRUE ? "true" : "false");
 	out += fmt::format("feature.shader_buffer_float64_atomic_add={}\n",
@@ -1512,6 +1921,13 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 	append_extension(VK_KHR_SHADER_ABORT_EXTENSION_NAME);
 	append_extension(VK_EXT_SHADER_SPLIT_BARRIER_EXTENSION_NAME);
 	append_extension(VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
+	append_extension(VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME);
+	append_extension(VK_KHR_SHADER_SUBGROUP_EXTENDED_TYPES_EXTENSION_NAME);
+	append_extension(VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME);
+	append_extension(VK_EXT_SHADER_ATOMIC_FLOAT_2_EXTENSION_NAME);
+	append_extension(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME);
+	append_extension(VK_KHR_RAY_TRACING_MAINTENANCE_1_EXTENSION_NAME);
+	append_extension(VK_KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME);
 	append_extension(VK_NV_SHADER_ATOMIC_FLOAT16_VECTOR_EXTENSION_NAME);
 	append_extension(VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME);
 	append_extension(VK_EXT_SHADER_UNIFORM_BUFFER_UNSIZED_ARRAY_EXTENSION_NAME);
@@ -1529,7 +1945,10 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 																										 : "false");
 	out += fmt::format("extension.VK_KHR_maintenance5={}\n",
 					   device_supports_extension(physical_device, VK_KHR_MAINTENANCE_5_EXTENSION_NAME) ? "true"
-																									   : "false");
+																							 : "false");
+	out += fmt::format("extension.VK_KHR_extended_flags={}\n",
+					   device_supports_extension(physical_device, VK_KHR_EXTENDED_FLAGS_EXTENSION_NAME) ? "true"
+																						  : "false");
 	out += fmt::format("extension.VK_KHR_shader_untyped_pointers={}\n",
 					   device_supports_extension(physical_device, VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME)
 							   ? "true"
@@ -1800,6 +2219,7 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 	};
 	vkGetPhysicalDeviceProperties(physical_device, &physical_device_props);
 	bool const has_vulkan_1_1 = physical_device_props.apiVersion >= VK_API_VERSION_1_1;
+	bool const has_vulkan_1_2 = physical_device_props.apiVersion >= VK_API_VERSION_1_2;
 	bool const has_vulkan_1_3 = physical_device_props.apiVersion >= VK_API_VERSION_1_3;
 	bool const has_vulkan_1_4 = physical_device_props.apiVersion >= VK_API_VERSION_1_4;
 	// We target Vulkan 1.0 as baseline behavior. For features promoted to core, we accept
@@ -1828,10 +2248,11 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 
 	std::vector<const char *> requested_extensions;
 	auto					  request_extension = [&](const char *ext) {
-		 for (const char *existing: requested_extensions) {
-			 if (std::strcmp(existing, ext) == 0) { return; }
-		 }
-		 requested_extensions.push_back(ext);
+		if (std::ranges::any_of(requested_extensions,
+							   [ext](const char *existing) { return std::strcmp(existing, ext) == 0; })) {
+			return;
+		}
+		requested_extensions.push_back(ext);
 	};
 	bool const supports_pipeline_exec =
 			device_supports_extension(physical_device, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
@@ -1912,6 +2333,86 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 		}
 		request_extension(VK_KHR_VARIABLE_POINTERS_EXTENSION_NAME);
 	}
+	auto require_extension = [&](bool needed, const char *name,
+								 RuntimeFailure failure) -> std::optional<RuntimeResult> {
+		if (!needed) { return std::nullopt; }
+		if (!device_supports_extension(physical_device, name)) { return runtime_fail(failure); }
+		request_extension(name);
+		return std::nullopt;
+	};
+	if (auto failure = require_extension(req.uses_spv_8bit_storage && !has_vulkan_1_2,
+			VK_KHR_8BIT_STORAGE_EXTENSION_NAME, RuntimeFailure::MissingExtension8BitStorage)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension(req.uses_spv_16bit_storage && !has_vulkan_1_1,
+			VK_KHR_16BIT_STORAGE_EXTENSION_NAME, RuntimeFailure::MissingExtension16BitStorage)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension((req.needs_int8 || req.needs_float16) && !has_vulkan_1_2,
+			VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME, RuntimeFailure::MissingExtensionShaderFloat16Int8)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension(req.uses_storage_buffer_storage_class && !has_vulkan_1_1,
+			VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_EXTENSION_NAME,
+			RuntimeFailure::MissingExtensionStorageBufferStorageClass)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension(req.uses_descriptor_indexing && !has_vulkan_1_2,
+			VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, RuntimeFailure::MissingExtensionDescriptorIndexing)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension(req.uses_vulkan_memory_model && !has_vulkan_1_2,
+			VK_KHR_VULKAN_MEMORY_MODEL_EXTENSION_NAME, RuntimeFailure::MissingExtensionVulkanMemoryModel)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension(req.uses_device_group && !has_vulkan_1_1,
+			VK_KHR_DEVICE_GROUP_EXTENSION_NAME, RuntimeFailure::MissingExtensionDeviceGroup)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension(req.uses_non_semantic_info && !has_vulkan_1_3,
+			VK_KHR_SHADER_NON_SEMANTIC_INFO_EXTENSION_NAME, RuntimeFailure::MissingExtensionShaderNonSemanticInfo)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension(req.uses_legacy_subgroup_ballot,
+			VK_EXT_SHADER_SUBGROUP_BALLOT_EXTENSION_NAME, RuntimeFailure::MissingExtensionShaderSubgroupBallot)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_extension(req.uses_legacy_subgroup_vote,
+			VK_EXT_SHADER_SUBGROUP_VOTE_EXTENSION_NAME, RuntimeFailure::MissingExtensionShaderSubgroupVote)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	bool const uses_float_controls = req.denorm_preserve_widths != 0U || req.denorm_flush_to_zero_widths != 0U ||
+			req.signed_zero_inf_nan_preserve_widths != 0U || req.rounding_mode_rte_widths != 0U ||
+			req.rounding_mode_rtz_widths != 0U;
+	if (auto failure = require_extension(uses_float_controls && !has_vulkan_1_2,
+			VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME, RuntimeFailure::MissingExtensionShaderFloatControls)) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (req.needs_scalar_block_layout && !has_vulkan_1_2) {
+		if (!device_supports_extension(physical_device, VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME)) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingExtensionScalarBlockLayout);
+		}
+		request_extension(VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME);
+	}
+	if (req.needs_shader_subgroup_extended_types && !has_vulkan_1_2) {
+		if (!device_supports_extension(physical_device, VK_KHR_SHADER_SUBGROUP_EXTENDED_TYPES_EXTENSION_NAME)) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingExtensionShaderSubgroupExtendedTypes);
+		}
+		request_extension(VK_KHR_SHADER_SUBGROUP_EXTENDED_TYPES_EXTENSION_NAME);
+	}
 	if (needs_workgroup_memory_explicit_layout) {
 		if (!device_supports_extension(physical_device, VK_KHR_WORKGROUP_MEMORY_EXPLICIT_LAYOUT_EXTENSION_NAME)) {
 			vkDestroyInstance(instance, nullptr);
@@ -1973,6 +2474,20 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 		}
 		request_extension(VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
 	}
+	if (req.uses_shader_atomic_float2) {
+		if (!device_supports_extension(physical_device, VK_EXT_SHADER_ATOMIC_FLOAT_2_EXTENSION_NAME)) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingExtensionShaderAtomicFloat2);
+		}
+		request_extension(VK_EXT_SHADER_ATOMIC_FLOAT_2_EXTENSION_NAME);
+	}
+	if (req.needs_shader_float8 || req.needs_shader_float8_cooperative_matrix) {
+		if (!device_supports_extension(physical_device, VK_EXT_SHADER_FLOAT8_EXTENSION_NAME)) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingExtensionShaderFloat8);
+		}
+		request_extension(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME);
+	}
 	if (req.needs_shader_float16_vector_atomics) {
 		if (!device_supports_extension(physical_device, VK_NV_SHADER_ATOMIC_FLOAT16_VECTOR_EXTENSION_NAME)) {
 			vkDestroyInstance(instance, nullptr);
@@ -2024,11 +2539,19 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			vkDestroyInstance(instance, nullptr);
 			return runtime_fail(RuntimeFailure::MissingExtensionMaintenance5);
 		}
+		if (!has_vulkan_1_4 &&
+			!device_supports_extension(physical_device, VK_KHR_EXTENDED_FLAGS_EXTENSION_NAME)) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingExtensionExtendedFlags);
+		}
 		if (!device_supports_extension(physical_device, VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME)) {
 			vkDestroyInstance(instance, nullptr);
 			return runtime_fail(RuntimeFailure::MissingExtensionShaderUntypedPointers);
 		}
-		if (!has_vulkan_1_4) { request_extension(VK_KHR_MAINTENANCE_5_EXTENSION_NAME); }
+		if (!has_vulkan_1_4) {
+			request_extension(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
+			request_extension(VK_KHR_EXTENDED_FLAGS_EXTENSION_NAME);
+		}
 		request_extension(VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME);
 		request_extension(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
 	}
@@ -2058,6 +2581,13 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 		}
 		request_extension(VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME);
 	}
+	if ((req.needs_buffer_int64_atomics || req.needs_shared_int64_atomics) && !has_vulkan_1_2) {
+		if (!device_supports_extension(physical_device, VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME)) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingExtensionShaderAtomicInt64);
+		}
+		request_extension(VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME);
+	}
 	if (req.needs_ray_query) {
 		if (!device_supports_extension(physical_device, VK_KHR_RAY_QUERY_EXTENSION_NAME)) {
 			vkDestroyInstance(instance, nullptr);
@@ -2075,9 +2605,24 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 		request_extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
 		request_extension(VK_KHR_RAY_QUERY_EXTENSION_NAME);
 	}
+	if (req.needs_ray_tracing_maintenance1) {
+		if (!device_supports_extension(physical_device, VK_KHR_RAY_TRACING_MAINTENANCE_1_EXTENSION_NAME)) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingExtensionRayTracingMaintenance1);
+		}
+		request_extension(VK_KHR_RAY_TRACING_MAINTENANCE_1_EXTENSION_NAME);
+	}
+	if (req.needs_ray_query_position_fetch) {
+		if (!device_supports_extension(physical_device, VK_KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME)) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingExtensionRayTracingPositionFetch);
+		}
+		request_extension(VK_KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME);
+	}
 
-	bool const needs_bda = cfg.enable_bda || req.needs_physical_storage_buffer_addresses || req.needs_ray_query;
-	if (needs_bda) {
+	bool const needs_bda = cfg.enable_bda || req.needs_physical_storage_buffer_addresses || req.needs_ray_query ||
+						   cfg.binding_model == BindingModel::DescriptorHeap;
+	if (needs_bda && !has_vulkan_1_2) {
 		if (!device_supports_extension(physical_device, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME)) {
 			vkDestroyInstance(instance, nullptr);
 			return runtime_fail(RuntimeFailure::MissingExtensionBufferDeviceAddress);
@@ -2124,9 +2669,12 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.pEnabledFeatures		 = nullptr,
 	};
 
+	VkPhysicalDeviceFloatControlsProperties float_controls_props{};
+	float_controls_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES;
+	float_controls_props.pNext = nullptr;
 	VkPhysicalDeviceSubgroupSizeControlProperties subgroup_size_props = {
 			.sType						  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES,
-			.pNext						  = nullptr,
+			.pNext						  = &float_controls_props,
 			.minSubgroupSize			  = 0,
 			.maxSubgroupSize			  = 0,
 			.maxComputeWorkgroupSubgroups = 0,
@@ -2146,13 +2694,78 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.properties = {},
 	};
 	vkGetPhysicalDeviceProperties2(physical_device, &subgroup_props2);
+	auto require_float_control_widths = [&](uint8_t widths, VkBool32 float16, VkBool32 float32,
+										   VkBool32 float64, std::string_view mode) -> std::optional<RuntimeResult> {
+		if (((widths & 1U) != 0U && float16 != VK_TRUE) ||
+			((widths & 2U) != 0U && float32 != VK_TRUE) ||
+			((widths & 4U) != 0U && float64 != VK_TRUE)) {
+			return runtime_fail(RuntimeFailure::MissingFeatureShaderFloatControls,
+							fmt::format("mode={}, widths=0x{:x}", mode, widths));
+		}
+		return std::nullopt;
+	};
+	if (auto failure = require_float_control_widths(
+			req.denorm_preserve_widths, float_controls_props.shaderDenormPreserveFloat16,
+			float_controls_props.shaderDenormPreserveFloat32, float_controls_props.shaderDenormPreserveFloat64,
+			"DenormPreserve")) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_float_control_widths(
+			req.denorm_flush_to_zero_widths, float_controls_props.shaderDenormFlushToZeroFloat16,
+			float_controls_props.shaderDenormFlushToZeroFloat32, float_controls_props.shaderDenormFlushToZeroFloat64,
+			"DenormFlushToZero")) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_float_control_widths(
+			req.signed_zero_inf_nan_preserve_widths, float_controls_props.shaderSignedZeroInfNanPreserveFloat16,
+			float_controls_props.shaderSignedZeroInfNanPreserveFloat32,
+			float_controls_props.shaderSignedZeroInfNanPreserveFloat64, "SignedZeroInfNanPreserve")) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_float_control_widths(
+			req.rounding_mode_rte_widths, float_controls_props.shaderRoundingModeRTEFloat16,
+			float_controls_props.shaderRoundingModeRTEFloat32, float_controls_props.shaderRoundingModeRTEFloat64,
+			"RoundingModeRTE")) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
+	if (auto failure = require_float_control_widths(
+			req.rounding_mode_rtz_widths, float_controls_props.shaderRoundingModeRTZFloat16,
+			float_controls_props.shaderRoundingModeRTZFloat32, float_controls_props.shaderRoundingModeRTZFloat64,
+			"RoundingModeRTZ")) {
+		vkDestroyInstance(instance, nullptr);
+		return *failure;
+	}
 
 	VkPhysicalDeviceDescriptorHeapFeaturesEXT descriptor_heap_features{};
 	descriptor_heap_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_FEATURES_EXT;
 	descriptor_heap_features.pNext = nullptr;
+	VkPhysicalDeviceShaderFloat8FeaturesEXT shader_float8_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT,
+			.pNext = &descriptor_heap_features,
+			.shaderFloat8 = VK_FALSE,
+			.shaderFloat8CooperativeMatrix = VK_FALSE,
+	};
+	VkPhysicalDeviceShaderAtomicFloat2FeaturesEXT atomic_float2_features{};
+	atomic_float2_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_2_FEATURES_EXT;
+	atomic_float2_features.pNext = &shader_float8_features;
+	VkPhysicalDeviceRayTracingMaintenance1FeaturesKHR ray_tracing_maintenance1_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_MAINTENANCE_1_FEATURES_KHR,
+			.pNext = &atomic_float2_features,
+			.rayTracingMaintenance1 = VK_FALSE,
+			.rayTracingPipelineTraceRaysIndirect2 = VK_FALSE,
+	};
+	VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR ray_tracing_position_fetch_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR,
+			.pNext = &ray_tracing_maintenance1_features,
+			.rayTracingPositionFetch = VK_FALSE,
+	};
 	VkPhysicalDeviceShaderUniformBufferUnsizedArrayFeaturesEXT uniform_buffer_unsized_array_features = {
 			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_UNIFORM_BUFFER_UNSIZED_ARRAY_FEATURES_EXT,
-			.pNext = &descriptor_heap_features,
+			.pNext = &ray_tracing_position_fetch_features,
 			.shaderUniformBufferUnsizedArray = VK_FALSE,
 	};
 	VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT image_atomic_int64_features = {
@@ -2319,9 +2932,20 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.pNext				= &shader_float_controls2_features,
 			.shaderExpectAssume = VK_FALSE,
 	};
+	VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures shader_subgroup_extended_types_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_EXTENDED_TYPES_FEATURES,
+			.pNext = &shader_expect_assume_features,
+			.shaderSubgroupExtendedTypes = VK_FALSE,
+	};
+	VkPhysicalDeviceShaderAtomicInt64Features shader_atomic_int64_features = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES,
+			.pNext = &shader_subgroup_extended_types_features,
+			.shaderBufferInt64Atomics = VK_FALSE,
+			.shaderSharedInt64Atomics = VK_FALSE,
+	};
 	VkPhysicalDevice16BitStorageFeatures storage16_features = {
 			.sType								= VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES,
-			.pNext								= &shader_expect_assume_features,
+			.pNext								= &shader_atomic_int64_features,
 			.storageBuffer16BitAccess			= VK_FALSE,
 			.uniformAndStorageBuffer16BitAccess = VK_FALSE,
 			.storagePushConstant16				= VK_FALSE,
@@ -2398,6 +3022,27 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 		vkDestroyInstance(instance, nullptr);
 		return runtime_fail(RuntimeFailure::MissingFeatureShaderInt64);
 	}
+	bool const shader_buffer_int64_atomics_supported =
+			has_vulkan_1_2 ? (vk12_features.shaderBufferInt64Atomics == VK_TRUE)
+							 : (shader_atomic_int64_features.shaderBufferInt64Atomics == VK_TRUE);
+	bool const shader_shared_int64_atomics_supported =
+			has_vulkan_1_2 ? (vk12_features.shaderSharedInt64Atomics == VK_TRUE)
+							 : (shader_atomic_int64_features.shaderSharedInt64Atomics == VK_TRUE);
+	bool const shader_subgroup_extended_types_supported =
+			has_vulkan_1_2 ? (vk12_features.shaderSubgroupExtendedTypes == VK_TRUE)
+							 : (shader_subgroup_extended_types_features.shaderSubgroupExtendedTypes == VK_TRUE);
+	if (req.needs_shader_subgroup_extended_types && !shader_subgroup_extended_types_supported) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderSubgroupExtendedTypes);
+	}
+	if (req.needs_buffer_int64_atomics && !shader_buffer_int64_atomics_supported) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderBufferInt64Atomics);
+	}
+	if (req.needs_shared_int64_atomics && !shader_shared_int64_atomics_supported) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderSharedInt64Atomics);
+	}
 	if (req.needs_int16 && supported_features2.features.shaderInt16 != VK_TRUE) {
 		vkDestroyInstance(instance, nullptr);
 		return runtime_fail(RuntimeFailure::MissingFeatureShaderInt16);
@@ -2458,6 +3103,10 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 		vkDestroyInstance(instance, nullptr);
 		return runtime_fail(RuntimeFailure::MissingFeatureRuntimeDescriptorArray);
 	}
+	if (req.needs_scalar_block_layout && vk12_features.scalarBlockLayout != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureScalarBlockLayout);
+	}
 	if (req.needs_vulkan_memory_model && vk12_features.vulkanMemoryModel != VK_TRUE) {
 		vkDestroyInstance(instance, nullptr);
 		return runtime_fail(RuntimeFailure::MissingFeatureVulkanMemoryModel);
@@ -2490,6 +3139,26 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 		vk12_features.shaderInputAttachmentArrayNonUniformIndexing != VK_TRUE) {
 		vkDestroyInstance(instance, nullptr);
 		return runtime_fail(RuntimeFailure::MissingFeatureShaderInputAttachmentArrayNonUniformIndexing);
+	}
+	if (req.needs_uniform_texel_buffer_array_dynamic &&
+		vk12_features.shaderUniformTexelBufferArrayDynamicIndexing != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderUniformTexelBufferArrayDynamicIndexing);
+	}
+	if (req.needs_storage_texel_buffer_array_dynamic &&
+		vk12_features.shaderStorageTexelBufferArrayDynamicIndexing != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderStorageTexelBufferArrayDynamicIndexing);
+	}
+	if (req.needs_uniform_texel_buffer_array_nonuniform &&
+		vk12_features.shaderUniformTexelBufferArrayNonUniformIndexing != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderUniformTexelBufferArrayNonUniformIndexing);
+	}
+	if (req.needs_storage_texel_buffer_array_nonuniform &&
+		vk12_features.shaderStorageTexelBufferArrayNonUniformIndexing != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderStorageTexelBufferArrayNonUniformIndexing);
 	}
 	if (req.needs_physical_storage_buffer_addresses && vk12_features.bufferDeviceAddress != VK_TRUE) {
 		vkDestroyInstance(instance, nullptr);
@@ -2561,6 +3230,25 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 	if (req.needs_ray_query && ray_query_features.rayQuery != VK_TRUE) {
 		vkDestroyInstance(instance, nullptr);
 		return runtime_fail(RuntimeFailure::MissingFeatureRayQuery);
+	}
+	if (req.needs_ray_tracing_maintenance1 &&
+		ray_tracing_maintenance1_features.rayTracingMaintenance1 != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureRayTracingMaintenance1);
+	}
+	if (req.needs_ray_query_position_fetch &&
+		ray_tracing_position_fetch_features.rayTracingPositionFetch != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureRayTracingPositionFetch);
+	}
+	if (req.needs_shader_float8 && shader_float8_features.shaderFloat8 != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderFloat8);
+	}
+	if (req.needs_shader_float8_cooperative_matrix &&
+		shader_float8_features.shaderFloat8CooperativeMatrix != VK_TRUE) {
+		vkDestroyInstance(instance, nullptr);
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderFloat8CooperativeMatrix);
 	}
 	if (req.needs_compute_derivative_group_quads && compute_derivatives_features.computeDerivativeGroupQuads != VK_TRUE) {
 		vkDestroyInstance(instance, nullptr);
@@ -2677,6 +3365,21 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 	REQUIRE_ATOMIC_FLOAT_FEATURE(req.needs_image_float32_atomics, shaderImageFloat32Atomics)
 	REQUIRE_ATOMIC_FLOAT_FEATURE(req.needs_image_float32_atomic_add, shaderImageFloat32AtomicAdd)
 #undef REQUIRE_ATOMIC_FLOAT_FEATURE
+#define REQUIRE_ATOMIC_FLOAT2_FEATURE(requirement, member)                                                          \
+	if ((requirement) && atomic_float2_features.member != VK_TRUE) {                                                  \
+		vkDestroyInstance(instance, nullptr);                                                                         \
+		return runtime_fail(RuntimeFailure::MissingFeatureShaderAtomicFloat2, #member);                               \
+	}
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_buffer_float16_atomic_add, shaderBufferFloat16AtomicAdd)
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_shared_float16_atomic_add, shaderSharedFloat16AtomicAdd)
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_buffer_float16_atomic_min_max, shaderBufferFloat16AtomicMinMax)
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_buffer_float32_atomic_min_max, shaderBufferFloat32AtomicMinMax)
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_buffer_float64_atomic_min_max, shaderBufferFloat64AtomicMinMax)
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_shared_float16_atomic_min_max, shaderSharedFloat16AtomicMinMax)
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_shared_float32_atomic_min_max, shaderSharedFloat32AtomicMinMax)
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_shared_float64_atomic_min_max, shaderSharedFloat64AtomicMinMax)
+	REQUIRE_ATOMIC_FLOAT2_FEATURE(req.needs_image_float32_atomic_min_max, shaderImageFloat32AtomicMinMax)
+#undef REQUIRE_ATOMIC_FLOAT2_FEATURE
 	if (req.needs_shader_float16_vector_atomics &&
 		atomic_float16_vector_features.shaderFloat16VectorAtomics != VK_TRUE) {
 		vkDestroyInstance(instance, nullptr);
@@ -2700,14 +3403,16 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.storageBuffer8BitAccess					  = req.needs_storage_buffer_8bit ? VK_TRUE : VK_FALSE,
 			.uniformAndStorageBuffer8BitAccess			  = req.needs_uniform_storage_buffer_8bit ? VK_TRUE : VK_FALSE,
 			.storagePushConstant8						  = req.needs_storage_push_constant_8bit ? VK_TRUE : VK_FALSE,
-			.shaderBufferInt64Atomics					  = VK_FALSE,
-			.shaderSharedInt64Atomics					  = VK_FALSE,
+			.shaderBufferInt64Atomics = req.needs_buffer_int64_atomics ? VK_TRUE : VK_FALSE,
+			.shaderSharedInt64Atomics = req.needs_shared_int64_atomics ? VK_TRUE : VK_FALSE,
 			.shaderFloat16								  = req.needs_float16 ? VK_TRUE : VK_FALSE,
 			.shaderInt8									  = req.needs_int8 ? VK_TRUE : VK_FALSE,
 			.descriptorIndexing							  = VK_FALSE,
 			.shaderInputAttachmentArrayDynamicIndexing	  = VK_FALSE,
-			.shaderUniformTexelBufferArrayDynamicIndexing = VK_FALSE,
-			.shaderStorageTexelBufferArrayDynamicIndexing = VK_FALSE,
+			.shaderUniformTexelBufferArrayDynamicIndexing =
+					req.needs_uniform_texel_buffer_array_dynamic ? VK_TRUE : VK_FALSE,
+			.shaderStorageTexelBufferArrayDynamicIndexing =
+					req.needs_storage_texel_buffer_array_dynamic ? VK_TRUE : VK_FALSE,
 			.shaderUniformBufferArrayNonUniformIndexing =
 					req.needs_uniform_buffer_array_nonuniform ? VK_TRUE : VK_FALSE,
 			.shaderSampledImageArrayNonUniformIndexing = req.needs_sampled_image_array_nonuniform ? VK_TRUE : VK_FALSE,
@@ -2716,8 +3421,10 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.shaderStorageImageArrayNonUniformIndexing = req.needs_storage_image_array_nonuniform ? VK_TRUE : VK_FALSE,
 			.shaderInputAttachmentArrayNonUniformIndexing =
 					req.needs_input_attachment_array_nonuniform ? VK_TRUE : VK_FALSE,
-			.shaderUniformTexelBufferArrayNonUniformIndexing	= VK_FALSE,
-			.shaderStorageTexelBufferArrayNonUniformIndexing	= VK_FALSE,
+			.shaderUniformTexelBufferArrayNonUniformIndexing =
+					req.needs_uniform_texel_buffer_array_nonuniform ? VK_TRUE : VK_FALSE,
+			.shaderStorageTexelBufferArrayNonUniformIndexing =
+					req.needs_storage_texel_buffer_array_nonuniform ? VK_TRUE : VK_FALSE,
 			.descriptorBindingUniformBufferUpdateAfterBind		= VK_FALSE,
 			.descriptorBindingSampledImageUpdateAfterBind		= VK_FALSE,
 			.descriptorBindingStorageImageUpdateAfterBind		= VK_FALSE,
@@ -2729,10 +3436,10 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.descriptorBindingVariableDescriptorCount			= VK_FALSE,
 			.runtimeDescriptorArray			  = req.needs_runtime_descriptor_array ? VK_TRUE : VK_FALSE,
 			.samplerFilterMinmax			  = VK_FALSE,
-			.scalarBlockLayout				  = VK_FALSE,
+			.scalarBlockLayout = req.needs_scalar_block_layout ? VK_TRUE : VK_FALSE,
 			.imagelessFramebuffer			  = VK_FALSE,
 			.uniformBufferStandardLayout	  = VK_FALSE,
-			.shaderSubgroupExtendedTypes	  = VK_FALSE,
+			.shaderSubgroupExtendedTypes = req.needs_shader_subgroup_extended_types ? VK_TRUE : VK_FALSE,
 			.separateDepthStencilLayouts	  = VK_FALSE,
 			.hostQueryReset					  = VK_FALSE,
 			.timelineSemaphore				  = VK_FALSE,
@@ -2759,6 +3466,17 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.uniformAndStorageBuffer16BitAccess = req.needs_uniform_storage_buffer_16bit ? VK_TRUE : VK_FALSE,
 			.storagePushConstant16				= req.needs_storage_push_constant_16bit ? VK_TRUE : VK_FALSE,
 			.storageInputOutput16				= VK_FALSE,
+	};
+	VkPhysicalDeviceShaderAtomicInt64Features shader_atomic_int64_enable = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES,
+			.pNext = nullptr,
+			.shaderBufferInt64Atomics = req.needs_buffer_int64_atomics ? VK_TRUE : VK_FALSE,
+			.shaderSharedInt64Atomics = req.needs_shared_int64_atomics ? VK_TRUE : VK_FALSE,
+	};
+	VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures shader_subgroup_extended_types_enable = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_EXTENDED_TYPES_FEATURES,
+			.pNext = nullptr,
+			.shaderSubgroupExtendedTypes = req.needs_shader_subgroup_extended_types ? VK_TRUE : VK_FALSE,
 	};
 
 	VkPhysicalDeviceShaderClockFeaturesKHR shader_clock_enable = {
@@ -2934,6 +3652,39 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.sparseImageFloat32Atomics = VK_FALSE,
 			.sparseImageFloat32AtomicAdd = VK_FALSE,
 	};
+	VkPhysicalDeviceShaderAtomicFloat2FeaturesEXT atomic_float2_enable = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_2_FEATURES_EXT,
+			.pNext = nullptr,
+			.shaderBufferFloat16Atomics = VK_FALSE,
+			.shaderBufferFloat16AtomicAdd = req.needs_buffer_float16_atomic_add ? VK_TRUE : VK_FALSE,
+			.shaderBufferFloat16AtomicMinMax = req.needs_buffer_float16_atomic_min_max ? VK_TRUE : VK_FALSE,
+			.shaderBufferFloat32AtomicMinMax = req.needs_buffer_float32_atomic_min_max ? VK_TRUE : VK_FALSE,
+			.shaderBufferFloat64AtomicMinMax = req.needs_buffer_float64_atomic_min_max ? VK_TRUE : VK_FALSE,
+			.shaderSharedFloat16Atomics = VK_FALSE,
+			.shaderSharedFloat16AtomicAdd = req.needs_shared_float16_atomic_add ? VK_TRUE : VK_FALSE,
+			.shaderSharedFloat16AtomicMinMax = req.needs_shared_float16_atomic_min_max ? VK_TRUE : VK_FALSE,
+			.shaderSharedFloat32AtomicMinMax = req.needs_shared_float32_atomic_min_max ? VK_TRUE : VK_FALSE,
+			.shaderSharedFloat64AtomicMinMax = req.needs_shared_float64_atomic_min_max ? VK_TRUE : VK_FALSE,
+			.shaderImageFloat32AtomicMinMax = req.needs_image_float32_atomic_min_max ? VK_TRUE : VK_FALSE,
+			.sparseImageFloat32AtomicMinMax = VK_FALSE,
+	};
+	VkPhysicalDeviceShaderFloat8FeaturesEXT shader_float8_enable = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT,
+			.pNext = nullptr,
+			.shaderFloat8 = req.needs_shader_float8 ? VK_TRUE : VK_FALSE,
+			.shaderFloat8CooperativeMatrix = req.needs_shader_float8_cooperative_matrix ? VK_TRUE : VK_FALSE,
+	};
+	VkPhysicalDeviceRayTracingMaintenance1FeaturesKHR ray_tracing_maintenance1_enable = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_MAINTENANCE_1_FEATURES_KHR,
+			.pNext = nullptr,
+			.rayTracingMaintenance1 = req.needs_ray_tracing_maintenance1 ? VK_TRUE : VK_FALSE,
+			.rayTracingPipelineTraceRaysIndirect2 = VK_FALSE,
+	};
+	VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR ray_tracing_position_fetch_enable = {
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR,
+			.pNext = nullptr,
+			.rayTracingPositionFetch = req.needs_ray_query_position_fetch ? VK_TRUE : VK_FALSE,
+	};
 	VkPhysicalDeviceShaderAtomicFloat16VectorFeaturesNV atomic_float16_vector_enable = {
 			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT16_VECTOR_FEATURES_NV,
 			.pNext = nullptr,
@@ -3064,16 +3815,24 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 	if (supports_pipeline_exec) { push_feature(&pipeline_exec_features); }
 	if (cfg.binding_model == BindingModel::DescriptorBuffer) { push_feature(&descriptor_buffer_features); }
 	bool use_vk12_enable = vk12_enable.shaderInt8 == VK_TRUE || vk12_enable.shaderFloat16 == VK_TRUE ||
+						   (has_vulkan_1_2 && (vk12_enable.shaderBufferInt64Atomics == VK_TRUE ||
+											  vk12_enable.shaderSharedInt64Atomics == VK_TRUE)) ||
+						   (has_vulkan_1_2 && vk12_enable.shaderSubgroupExtendedTypes == VK_TRUE) ||
 						   vk12_enable.storageBuffer8BitAccess == VK_TRUE ||
 						   vk12_enable.uniformAndStorageBuffer8BitAccess == VK_TRUE ||
 						   vk12_enable.storagePushConstant8 == VK_TRUE ||
 						   vk12_enable.runtimeDescriptorArray == VK_TRUE || vk12_enable.vulkanMemoryModel == VK_TRUE ||
+						   vk12_enable.scalarBlockLayout == VK_TRUE ||
 						   vk12_enable.vulkanMemoryModelDeviceScope == VK_TRUE ||
 						   vk12_enable.shaderUniformBufferArrayNonUniformIndexing == VK_TRUE ||
 						   vk12_enable.shaderSampledImageArrayNonUniformIndexing == VK_TRUE ||
 						   vk12_enable.shaderStorageBufferArrayNonUniformIndexing == VK_TRUE ||
 						   vk12_enable.shaderStorageImageArrayNonUniformIndexing == VK_TRUE ||
 						   vk12_enable.shaderInputAttachmentArrayNonUniformIndexing == VK_TRUE ||
+						   vk12_enable.shaderUniformTexelBufferArrayDynamicIndexing == VK_TRUE ||
+						   vk12_enable.shaderStorageTexelBufferArrayDynamicIndexing == VK_TRUE ||
+						   vk12_enable.shaderUniformTexelBufferArrayNonUniformIndexing == VK_TRUE ||
+						   vk12_enable.shaderStorageTexelBufferArrayNonUniformIndexing == VK_TRUE ||
 						   vk12_enable.bufferDeviceAddress == VK_TRUE;
 	bool const use_storage16_enable = storage16_enable.storageBuffer16BitAccess == VK_TRUE ||
 									  storage16_enable.uniformAndStorageBuffer16BitAccess == VK_TRUE ||
@@ -3134,11 +3893,23 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 	if (req.needs_shader_abort) { push_feature(&shader_abort_enable); }
 	if (req.needs_shader_split_barrier) { push_feature(&split_barrier_enable); }
 	if (req.uses_shader_atomic_float) { push_feature(&atomic_float_enable); }
+	if (req.uses_shader_atomic_float2) { push_feature(&atomic_float2_enable); }
+	if (req.needs_shader_float8 || req.needs_shader_float8_cooperative_matrix) {
+		push_feature(&shader_float8_enable);
+	}
+	if (req.needs_ray_tracing_maintenance1) { push_feature(&ray_tracing_maintenance1_enable); }
+	if (req.needs_ray_query_position_fetch) { push_feature(&ray_tracing_position_fetch_enable); }
 	if (req.needs_shader_float16_vector_atomics) { push_feature(&atomic_float16_vector_enable); }
 	if (req.needs_shader_image_int64_atomics) { push_feature(&image_atomic_int64_enable); }
 	if (req.needs_shader_uniform_buffer_unsized_array) { push_feature(&uniform_buffer_unsized_array_enable); }
 	if (use_vk12_enable) { push_feature(&vk12_enable); }
 	if (use_storage16_enable) { push_feature(&storage16_enable); }
+	if (!has_vulkan_1_2 && (req.needs_buffer_int64_atomics || req.needs_shared_int64_atomics)) {
+		push_feature(&shader_atomic_int64_enable);
+	}
+	if (!has_vulkan_1_2 && req.needs_shader_subgroup_extended_types) {
+		push_feature(&shader_subgroup_extended_types_enable);
+	}
 	if (req.uses_shader_clock) { push_feature(&shader_clock_enable); }
 	if (req.uses_cooperative_matrix) { push_feature(&cooperative_matrix_enable); }
 	if (needs_bfloat16) { push_feature(&bfloat16_enable); }
@@ -3406,13 +4177,13 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 							cfg.gpu_key + ":" + std::to_string(exe_count));
 	}
 	using namespace std::string_view_literals;
-	const std::vector nir_names{
+	constexpr std::array nir_names{
 			"Final NIR"sv,
 			"NIR shader"sv,
 			"NIR Shader(s)"sv,
 			"NIR (MESA_SHADER_COMPUTE)"sv,
 	};
-	const std::vector asm_names{
+	constexpr std::array asm_names{
 			"Assembly"sv,
 			"GEN Assembly"sv,
 			"NAK assembly"sv,
@@ -3420,12 +4191,13 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			"QPU (MESA_SHADER_COMPUTE)"sv,
 	};
 
-	const auto &names_references =
-			(options.target == RuntimeOutputTarget::FinalNir ? nir_names : /* RuntimeOutputTarget::Asm */ asm_names);
-
+	std::span<const std::string_view> const names_references =
+			(options.target == RuntimeOutputTarget::FinalNir
+					 ? std::span<const std::string_view>(nir_names)
+					 : /* RuntimeOutputTarget::Asm */ std::span<const std::string_view>(asm_names));
 
 	for (uint32_t repr_index = 0; repr_index < repr_count; ++repr_index) {
-		if (std::find(names_references.begin(), names_references.end(), representations[repr_index].name) !=
+		if (std::ranges::find(names_references, std::string_view(representations[repr_index].name)) !=
 			names_references.end()) {
 			if (!text_reprs[repr_index].has_value()) { continue; }
 			out_text = *text_reprs[repr_index];

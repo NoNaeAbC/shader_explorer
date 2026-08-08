@@ -2,6 +2,7 @@
 #include <array>
 #include <cctype>
 #include <cerrno>
+#include <charconv>
 #include <climits>
 #include <cstdint>
 #include <cstdio>
@@ -310,7 +311,7 @@ namespace {
 	}
 
 	void maybe_add_device(std::map<std::string, device_config> &catalog, const device_config &cfg) {
-		if (!catalog.contains(cfg.key)) { catalog.emplace(cfg.key, cfg); }
+		catalog.try_emplace(cfg.key, cfg);
 	}
 
 #include "generated_gpu_catalog.inc"
@@ -323,12 +324,9 @@ namespace {
 
 	bool parse_size_arg(const char *text, size_t &out_value) {
 		if ((text == nullptr) || (text[0] == 0)) { return false; }
-		char *end						= nullptr;
-		errno							= 0;
-		unsigned long long const parsed = std::strtoull(text, &end, 10);
-		if (errno != 0 || (end == nullptr) || *end != '\0') { return false; }
-		out_value = static_cast<size_t>(parsed);
-		return true;
+		const char *const end = text + std::strlen(text);
+		auto const [ptr, error] = std::from_chars(text, end, out_value);
+		return error == std::errc{} && ptr == end;
 	}
 
 	bool parse_output_target(std::string_view text, OutputTarget &out_target) {
@@ -385,9 +383,10 @@ namespace {
 		auto const gpu_id = config.env.find("PAN_GPU_ID");
 		if (gpu_id == config.env.end()) { return false; }
 
-		char *end = nullptr;
-		unsigned long const product_id = std::strtoul(gpu_id->second.c_str(), &end, 16);
-		return end != gpu_id->second.c_str() && (product_id >> 12) >= 9;
+		uint32_t product_id = 0;
+		const char *const end = gpu_id->second.data() + gpu_id->second.size();
+		auto const [ptr, error] = std::from_chars(gpu_id->second.data(), end, product_id, 16);
+		return error == std::errc{} && ptr == end && (product_id >> 12) >= 9;
 	}
 
 	bool configure_kraid_environment(const CliOptions &options, const device_config &config) {
@@ -447,12 +446,42 @@ namespace {
 				return "VK_EXT_descriptor_heap is not supported";
 			case RuntimeFailure::MissingExtensionMaintenance5:
 				return "VK_KHR_maintenance5 is required but unsupported";
+			case RuntimeFailure::MissingExtensionExtendedFlags:
+				return "VK_KHR_extended_flags is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderUntypedPointers:
 				return "VK_KHR_shader_untyped_pointers is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderBfloat16:
 				return "VK_KHR_shader_bfloat16 is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderIntegerDotProduct:
 				return "VK_KHR_shader_integer_dot_product is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderAtomicInt64:
+				return "VK_KHR_shader_atomic_int64 is required but unsupported";
+			case RuntimeFailure::MissingExtensionScalarBlockLayout:
+				return "VK_EXT_scalar_block_layout is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderSubgroupExtendedTypes:
+				return "VK_KHR_shader_subgroup_extended_types is required but unsupported";
+			case RuntimeFailure::MissingExtension8BitStorage:
+				return "VK_KHR_8bit_storage is required but unsupported";
+			case RuntimeFailure::MissingExtension16BitStorage:
+				return "VK_KHR_16bit_storage is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderFloat16Int8:
+				return "VK_KHR_shader_float16_int8 is required but unsupported";
+			case RuntimeFailure::MissingExtensionStorageBufferStorageClass:
+				return "VK_KHR_storage_buffer_storage_class is required but unsupported";
+			case RuntimeFailure::MissingExtensionDescriptorIndexing:
+				return "VK_EXT_descriptor_indexing is required but unsupported";
+			case RuntimeFailure::MissingExtensionVulkanMemoryModel:
+				return "VK_KHR_vulkan_memory_model is required but unsupported";
+			case RuntimeFailure::MissingExtensionDeviceGroup:
+				return "VK_KHR_device_group is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderNonSemanticInfo:
+				return "VK_KHR_shader_non_semantic_info is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderSubgroupBallot:
+				return "VK_EXT_shader_subgroup_ballot is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderSubgroupVote:
+				return "VK_EXT_shader_subgroup_vote is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderFloatControls:
+				return "VK_KHR_shader_float_controls is required but unsupported";
 			case RuntimeFailure::MissingExtensionRayQuery:
 				return "VK_KHR_ray_query is required but unsupported";
 			case RuntimeFailure::MissingExtensionAccelerationStructure:
@@ -501,6 +530,14 @@ namespace {
 				return "VK_EXT_shader_split_barrier is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderAtomicFloat:
 				return "VK_EXT_shader_atomic_float is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderAtomicFloat2:
+				return "VK_EXT_shader_atomic_float2 is required but unsupported";
+			case RuntimeFailure::MissingExtensionShaderFloat8:
+				return "VK_EXT_shader_float8 is required but unsupported";
+			case RuntimeFailure::MissingExtensionRayTracingMaintenance1:
+				return "VK_KHR_ray_tracing_maintenance1 is required but unsupported";
+			case RuntimeFailure::MissingExtensionRayTracingPositionFetch:
+				return "VK_KHR_ray_tracing_position_fetch is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderAtomicFloat16Vector:
 				return "VK_NV_shader_atomic_float16_vector is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderImageAtomicInt64:
@@ -519,6 +556,10 @@ namespace {
 				return "feature shaderUntypedPointers is unsupported";
 			case RuntimeFailure::MissingFeatureShaderInt64:
 				return "feature shaderInt64 is unsupported";
+			case RuntimeFailure::MissingFeatureShaderBufferInt64Atomics:
+				return "feature shaderBufferInt64Atomics is unsupported";
+			case RuntimeFailure::MissingFeatureShaderSharedInt64Atomics:
+				return "feature shaderSharedInt64Atomics is unsupported";
 			case RuntimeFailure::MissingFeatureShaderInt16:
 				return "feature shaderInt16 is unsupported";
 			case RuntimeFailure::MissingFeatureShaderFloat64:
@@ -529,6 +570,12 @@ namespace {
 				return "feature shaderFloat16 is unsupported";
 			case RuntimeFailure::MissingFeatureShaderFloatControls2:
 				return "feature shaderFloatControls2 is unsupported";
+			case RuntimeFailure::MissingFeatureShaderFloatControls:
+				return "a requested shader float-control mode is unsupported";
+			case RuntimeFailure::MissingFeatureScalarBlockLayout:
+				return "feature scalarBlockLayout is unsupported";
+			case RuntimeFailure::MissingFeatureShaderSubgroupExtendedTypes:
+				return "feature shaderSubgroupExtendedTypes is unsupported";
 			case RuntimeFailure::MissingFeatureShaderExpectAssume:
 				return "feature shaderExpectAssume is unsupported";
 			case RuntimeFailure::MissingFeatureShaderSubgroupRotate:
@@ -639,6 +686,24 @@ namespace {
 				return "feature shaderSplitBarrier is unsupported";
 			case RuntimeFailure::MissingFeatureShaderAtomicFloat:
 				return "a required shader atomic-float feature is unsupported";
+			case RuntimeFailure::MissingFeatureShaderAtomicFloat2:
+				return "a required shader atomic-float2 feature is unsupported";
+			case RuntimeFailure::MissingFeatureShaderFloat8:
+				return "feature shaderFloat8 is unsupported";
+			case RuntimeFailure::MissingFeatureShaderFloat8CooperativeMatrix:
+				return "feature shaderFloat8CooperativeMatrix is unsupported";
+			case RuntimeFailure::MissingFeatureRayTracingMaintenance1:
+				return "feature rayTracingMaintenance1 is unsupported";
+			case RuntimeFailure::MissingFeatureRayTracingPositionFetch:
+				return "feature rayTracingPositionFetch is unsupported";
+			case RuntimeFailure::MissingFeatureShaderUniformTexelBufferArrayDynamicIndexing:
+				return "feature shaderUniformTexelBufferArrayDynamicIndexing is unsupported";
+			case RuntimeFailure::MissingFeatureShaderStorageTexelBufferArrayDynamicIndexing:
+				return "feature shaderStorageTexelBufferArrayDynamicIndexing is unsupported";
+			case RuntimeFailure::MissingFeatureShaderUniformTexelBufferArrayNonUniformIndexing:
+				return "feature shaderUniformTexelBufferArrayNonUniformIndexing is unsupported";
+			case RuntimeFailure::MissingFeatureShaderStorageTexelBufferArrayNonUniformIndexing:
+				return "feature shaderStorageTexelBufferArrayNonUniformIndexing is unsupported";
 			case RuntimeFailure::MissingFeatureShaderFloat16VectorAtomics:
 				return "feature shaderFloat16VectorAtomics is unsupported";
 			case RuntimeFailure::MissingFeatureShaderImageInt64Atomics:
