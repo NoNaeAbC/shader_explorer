@@ -96,10 +96,11 @@ jobs:
         run: |
           set -euo pipefail
           meson_venv="${RUNNER_TEMP}/meson-venv"
-          python3 -m venv "${meson_venv}"
+          python3 -m venv --system-site-packages "${meson_venv}"
           "${meson_venv}/bin/python" -m pip install 'meson>=1.4,<2'
           echo "${meson_venv}/bin" >> "${GITHUB_PATH}"
           "${meson_venv}/bin/meson" --version
+          "${meson_venv}/bin/python" -c 'import mako'
 
       - name: Build latest libdrm for Mesa on Noble
         shell: bash
