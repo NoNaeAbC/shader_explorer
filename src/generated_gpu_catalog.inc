@@ -572,12 +572,36 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .env				 = {{"INTEL_STUB_GPU_PLATFORM", "ptl"}},
 							  });
 	maybe_add_device(catalog, {
-									  .key				 = "intel-nvl-u",
+									  .key				 = "intel-nvl-s",
 									  .vendor			 = "intel",
-									  .description		 = "Intel ANV (nvl-u)",
+									  .description		 = "Intel ANV (NVL-S)",
 									  .vulkan_icd_file = "intel_icd.x86_64.json",
 									  .shim_file = "libintel_noop_drm_shim.so",
-									  .env = {{"INTEL_STUB_GPU_PLATFORM", "nvl-u"}, {"INTEL_FORCE_PROBE", "d740"}},
+									  .env				 = {{"INTEL_STUB_GPU_DEVICE_ID", "d740"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "intel-nvl-u",
+									  .vendor			 = "intel",
+									  .description		 = "Intel ANV (NVL-U)",
+									  .vulkan_icd_file = "intel_icd.x86_64.json",
+									  .shim_file = "libintel_noop_drm_shim.so",
+									  .env				 = {{"INTEL_STUB_GPU_DEVICE_ID", "d741"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "intel-nvl-h",
+									  .vendor			 = "intel",
+									  .description		 = "Intel ANV (NVL-H)",
+									  .vulkan_icd_file = "intel_icd.x86_64.json",
+									  .shim_file = "libintel_noop_drm_shim.so",
+									  .env				 = {{"INTEL_STUB_GPU_DEVICE_ID", "d742"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "intel-nvl-hx",
+									  .vendor			 = "intel",
+									  .description		 = "Intel ANV (NVL-HX)",
+									  .vulkan_icd_file = "intel_icd.x86_64.json",
+									  .shim_file = "libintel_noop_drm_shim.so",
+									  .env				 = {{"INTEL_STUB_GPU_DEVICE_ID", "d743"}},
 							  });
 	maybe_add_device(catalog, {
 									  .key				 = "nvidia-gk104",
