@@ -143,7 +143,41 @@ namespace {
 		std::vector<uint32_t> member_types;
 	};
 
+	struct ComputeExtensionFeatures {
+		VkPhysicalDeviceShaderCoreBuiltinsFeaturesARM core_builtins{};
+		VkPhysicalDeviceShaderIntegerFunctions2FeaturesINTEL integer_functions{};
+		VkPhysicalDeviceCooperativeMatrixMaintenance1FeaturesEXT matrix{};
+		VkPhysicalDeviceMaintenance8FeaturesKHR maintenance8{};
+
+		ComputeExtensionFeatures() {
+			core_builtins.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CORE_BUILTINS_FEATURES_ARM;
+			integer_functions.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_FUNCTIONS_2_FEATURES_INTEL;
+			matrix.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_MAINTENANCE_1_FEATURES_EXT;
+			maintenance8.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_8_FEATURES_KHR;
+		}
+
+		bool uses_matrix_operations() const {
+			return matrix.cooperativeMatrixConversions || matrix.cooperativeMatrixReductions ||
+				   matrix.cooperativeMatrixPerElementOperations || matrix.cooperativeMatrixGetCoordinate;
+		}
+
+		void prepend(void *&chain, bool query) {
+			auto push = [&](auto &feature) {
+				feature.pNext = chain;
+				chain = &feature;
+			};
+			if (query || core_builtins.shaderCoreBuiltins) { push(core_builtins); }
+			if (query || integer_functions.shaderIntegerFunctions2) { push(integer_functions); }
+			if (query || uses_matrix_operations()) { push(matrix); }
+			if (query || maintenance8.maintenance8) { push(maintenance8); }
+		}
+	};
+
 	struct ShaderRequirements {
+		ComputeExtensionFeatures compute_extensions;
+		bool uses_signed_remainder = false;
+		bool uses_cooperative_matrix_maintenance1 = false;
+		bool needs_image_gather_extended = false;
 		bool				  needs_int64							  = false;
 		bool				  needs_buffer_int64_atomics			  = false;
 		bool				  needs_shared_int64_atomics			  = false;
@@ -252,6 +286,38 @@ namespace {
 		std::set<std::string> unhandled_extensions;
 		std::set<uint32_t>	  unhandled_capabilities;
 	};
+
+	uint16_t non_gather_image_operand_index(uint16_t op) {
+		// Gather already permits a dynamic offset without maintenance8.
+		switch (op) {
+			case SpvOpImageSampleImplicitLod:
+			case SpvOpImageSampleExplicitLod:
+			case SpvOpImageSampleProjImplicitLod:
+			case SpvOpImageSampleProjExplicitLod:
+			case SpvOpImageFetch:
+			case SpvOpImageRead:
+			case SpvOpImageSparseSampleImplicitLod:
+			case SpvOpImageSparseSampleExplicitLod:
+			case SpvOpImageSparseSampleProjImplicitLod:
+			case SpvOpImageSparseSampleProjExplicitLod:
+			case SpvOpImageSparseFetch:
+			case SpvOpImageSparseRead:
+				return 5;
+			case SpvOpImageSampleDrefImplicitLod:
+			case SpvOpImageSampleDrefExplicitLod:
+			case SpvOpImageSampleProjDrefImplicitLod:
+			case SpvOpImageSampleProjDrefExplicitLod:
+			case SpvOpImageSparseSampleDrefImplicitLod:
+			case SpvOpImageSparseSampleDrefExplicitLod:
+			case SpvOpImageSparseSampleProjDrefImplicitLod:
+			case SpvOpImageSparseSampleProjDrefExplicitLod:
+				return 6;
+			case SpvOpImageWrite:
+				return 4;
+			default:
+				return 0;
+		}
+	}
 
 	std::string decode_spirv_string(const uint32_t *words, uint16_t word_count) {
 		std::string out;
@@ -839,6 +905,27 @@ namespace {
 					case SpvCapabilityCooperativeMatrixKHR:
 						req.uses_cooperative_matrix = true;
 						break;
+					case SpvCapabilityImageGatherExtended:
+						req.needs_image_gather_extended = true;
+						break;
+					case SpvCapabilityCoreBuiltinsARM:
+						req.compute_extensions.core_builtins.shaderCoreBuiltins = VK_TRUE;
+						break;
+					case SpvCapabilityIntegerFunctions2INTEL:
+						req.compute_extensions.integer_functions.shaderIntegerFunctions2 = VK_TRUE;
+						break;
+					case SpvCapabilityCooperativeMatrixConversionsEXT:
+						req.compute_extensions.matrix.cooperativeMatrixConversions = VK_TRUE;
+						break;
+					case SpvCapabilityCooperativeMatrixReductionsEXT:
+						req.compute_extensions.matrix.cooperativeMatrixReductions = VK_TRUE;
+						break;
+					case SpvCapabilityCooperativeMatrixPerElementOperationsEXT:
+						req.compute_extensions.matrix.cooperativeMatrixPerElementOperations = VK_TRUE;
+						break;
+					case SpvCapabilityCooperativeMatrixGetCoordinateEXT:
+						req.compute_extensions.matrix.cooperativeMatrixGetCoordinate = VK_TRUE;
+						break;
 					case SpvCapabilityGroupNonUniformVote:
 					case SpvCapabilitySubgroupVoteKHR:
 						req.required_subgroup_ops |= VK_SUBGROUP_FEATURE_BASIC_BIT;
@@ -920,6 +1007,13 @@ namespace {
 					req.uses_device_group = true;
 				} else if (ext == "SPV_KHR_cooperative_matrix") {
 					req.uses_cooperative_matrix = true;
+				} else if (ext == "SPV_EXT_cooperative_matrix_maintenance1") {
+					req.uses_cooperative_matrix = true;
+					req.uses_cooperative_matrix_maintenance1 = true;
+				} else if (ext == "SPV_ARM_core_builtins") {
+					req.compute_extensions.core_builtins.shaderCoreBuiltins = VK_TRUE;
+				} else if (ext == "SPV_INTEL_shader_integer_functions2") {
+					req.compute_extensions.integer_functions.shaderIntegerFunctions2 = VK_TRUE;
 				} else if (ext == "SPV_KHR_integer_dot_product") {
 					req.needs_integer_dot_product = true;
 				} else if (ext == "SPV_KHR_bfloat16") {
@@ -997,6 +1091,12 @@ namespace {
 					req.needs_shader_image_int64_atomics = true;
 				} else {
 					req.unhandled_extensions.insert(ext);
+				}
+			} else if (op == SpvOpSRem || op == SpvOpSMod) {
+				req.uses_signed_remainder = true;
+			} else if (uint16_t const operand = non_gather_image_operand_index(op); operand != 0) {
+				if (wc > operand && (w[operand] & SpvImageOperandsOffsetMask)) {
+					req.compute_extensions.maintenance8.maintenance8 = VK_TRUE;
 				}
 			} else if (op == SpvOpTypeVector && wc >= 4) {
 				TypeInfo type;
@@ -1641,7 +1741,32 @@ RuntimeResult run_device_info_dump(const RuntimeConfig &config, std::string &out
 			.pNext	  = &vk11,
 			.features = {},
 	};
+	ComputeExtensionFeatures compute_features;
+	compute_features.prepend(feat2.pNext, true);
 	vkGetPhysicalDeviceFeatures2(physical_device, &feat2);
+	out += fmt::format("feature.shader_image_gather_extended={}\n", feat2.features.shaderImageGatherExtended == VK_TRUE);
+	for (const char *name: {VK_ARM_SHADER_CORE_BUILTINS_EXTENSION_NAME,
+						   VK_INTEL_SHADER_INTEGER_FUNCTIONS_2_EXTENSION_NAME,
+						   VK_EXT_COOPERATIVE_MATRIX_MAINTENANCE_1_EXTENSION_NAME,
+						   VK_KHR_MAINTENANCE_8_EXTENSION_NAME}) {
+		out += fmt::format("extension.{}={}\n", name, device_supports_extension(physical_device, name));
+	}
+	out += fmt::format("feature.shader_core_builtins={}\n"
+					   "feature.shader_integer_functions2={}\n"
+					   "feature.cooperative_matrix_properties2={}\n"
+					   "feature.cooperative_matrix_conversions={}\n"
+					   "feature.cooperative_matrix_reductions={}\n"
+					   "feature.cooperative_matrix_per_element_operations={}\n"
+					   "feature.cooperative_matrix_get_coordinate={}\n"
+					   "feature.maintenance8={}\n",
+					   compute_features.core_builtins.shaderCoreBuiltins == VK_TRUE,
+					   compute_features.integer_functions.shaderIntegerFunctions2 == VK_TRUE,
+					   compute_features.matrix.cooperativeMatrixProperties2 == VK_TRUE,
+					   compute_features.matrix.cooperativeMatrixConversions == VK_TRUE,
+					   compute_features.matrix.cooperativeMatrixReductions == VK_TRUE,
+					   compute_features.matrix.cooperativeMatrixPerElementOperations == VK_TRUE,
+					   compute_features.matrix.cooperativeMatrixGetCoordinate == VK_TRUE,
+					   compute_features.maintenance8.maintenance8 == VK_TRUE);
 	bool const has_vulkan_1_2 = props.apiVersion >= VK_API_VERSION_1_2;
 	bool const has_vulkan_1_4 = props.apiVersion >= VK_API_VERSION_1_4;
 
@@ -2153,6 +2278,7 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 								const RuntimeConfig &config, std::string &out_text) {
 	ResolvedRuntimeConfig	 cfg = resolve_runtime_config(config);
 	ShaderRequirements const req = analyze_spirv_requirements(spirv);
+	ComputeExtensionFeatures enabled_compute_features = req.compute_extensions;
 	if (req.needs_descriptor_heap) { cfg.binding_model = BindingModel::DescriptorHeap; }
 	if (cfg.binding_model == BindingModel::DescriptorHeap && !req.needs_descriptor_heap) {
 		return runtime_fail(RuntimeFailure::DescriptorHeapShaderRequired);
@@ -2340,6 +2466,23 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 		request_extension(name);
 		return std::nullopt;
 	};
+	for (auto const &[needed, name]: {
+				 std::pair{enabled_compute_features.core_builtins.shaderCoreBuiltins == VK_TRUE,
+						   VK_ARM_SHADER_CORE_BUILTINS_EXTENSION_NAME},
+				 std::pair{enabled_compute_features.integer_functions.shaderIntegerFunctions2 == VK_TRUE,
+						   VK_INTEL_SHADER_INTEGER_FUNCTIONS_2_EXTENSION_NAME},
+				 std::pair{req.uses_cooperative_matrix_maintenance1 || enabled_compute_features.uses_matrix_operations(),
+						   VK_EXT_COOPERATIVE_MATRIX_MAINTENANCE_1_EXTENSION_NAME},
+				 std::pair{enabled_compute_features.maintenance8.maintenance8 == VK_TRUE,
+						   VK_KHR_MAINTENANCE_8_EXTENSION_NAME},
+		 }) {
+		auto failure = require_extension(needed, name, RuntimeFailure::MissingComputeShaderExtension);
+		if (failure) {
+			vkDestroyInstance(instance, nullptr);
+			failure->detail = name;
+			return *failure;
+		}
+	}
 	if (auto failure = require_extension(req.uses_spv_8bit_storage && !has_vulkan_1_2,
 			VK_KHR_8BIT_STORAGE_EXTENSION_NAME, RuntimeFailure::MissingExtension8BitStorage)) {
 		vkDestroyInstance(instance, nullptr);
@@ -2534,23 +2677,19 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			vkDestroyInstance(instance, nullptr);
 			return runtime_fail(RuntimeFailure::MissingExtensionDescriptorHeap);
 		}
-		if (!has_vulkan_1_4 &&
-			!device_supports_extension(physical_device, VK_KHR_MAINTENANCE_5_EXTENSION_NAME)) {
-			vkDestroyInstance(instance, nullptr);
-			return runtime_fail(RuntimeFailure::MissingExtensionMaintenance5);
-		}
-		if (!has_vulkan_1_4 &&
-			!device_supports_extension(physical_device, VK_KHR_EXTENDED_FLAGS_EXTENSION_NAME)) {
-			vkDestroyInstance(instance, nullptr);
-			return runtime_fail(RuntimeFailure::MissingExtensionExtendedFlags);
+		if (!has_vulkan_1_4) {
+			if (device_supports_extension(physical_device, VK_KHR_EXTENDED_FLAGS_EXTENSION_NAME)) {
+				request_extension(VK_KHR_EXTENDED_FLAGS_EXTENSION_NAME);
+			} else if (device_supports_extension(physical_device, VK_KHR_MAINTENANCE_5_EXTENSION_NAME)) {
+				request_extension(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
+			} else {
+				vkDestroyInstance(instance, nullptr);
+				return runtime_fail(RuntimeFailure::MissingExtensionExtendedFlags);
+			}
 		}
 		if (!device_supports_extension(physical_device, VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME)) {
 			vkDestroyInstance(instance, nullptr);
 			return runtime_fail(RuntimeFailure::MissingExtensionShaderUntypedPointers);
-		}
-		if (!has_vulkan_1_4) {
-			request_extension(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
-			request_extension(VK_KHR_EXTENDED_FLAGS_EXTENSION_NAME);
 		}
 		request_extension(VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME);
 		request_extension(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
@@ -2988,7 +3127,46 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.features = {},
 	};
 	// Query all supported features from a single pNext chain.
+	ComputeExtensionFeatures supported_compute_features;
+	supported_compute_features.prepend(supported_features2.pNext, true);
 	vkGetPhysicalDeviceFeatures2(physical_device, &supported_features2);
+	struct FeatureCheck {
+		VkBool32 required;
+		VkBool32 supported;
+		const char *name;
+	};
+	for (auto const &[required, supported, name]: {
+				 FeatureCheck{req.needs_image_gather_extended ? VK_TRUE : VK_FALSE,
+							  supported_features2.features.shaderImageGatherExtended, "shaderImageGatherExtended"},
+				 FeatureCheck{enabled_compute_features.core_builtins.shaderCoreBuiltins,
+							  supported_compute_features.core_builtins.shaderCoreBuiltins, "shaderCoreBuiltins"},
+				 FeatureCheck{enabled_compute_features.integer_functions.shaderIntegerFunctions2,
+							  supported_compute_features.integer_functions.shaderIntegerFunctions2,
+							  "shaderIntegerFunctions2"},
+				 FeatureCheck{enabled_compute_features.matrix.cooperativeMatrixConversions,
+							  supported_compute_features.matrix.cooperativeMatrixConversions,
+							  "cooperativeMatrixConversions"},
+				 FeatureCheck{enabled_compute_features.matrix.cooperativeMatrixReductions,
+							  supported_compute_features.matrix.cooperativeMatrixReductions, "cooperativeMatrixReductions"},
+				 FeatureCheck{enabled_compute_features.matrix.cooperativeMatrixPerElementOperations,
+							  supported_compute_features.matrix.cooperativeMatrixPerElementOperations,
+							  "cooperativeMatrixPerElementOperations"},
+				 FeatureCheck{enabled_compute_features.matrix.cooperativeMatrixGetCoordinate,
+							  supported_compute_features.matrix.cooperativeMatrixGetCoordinate,
+							  "cooperativeMatrixGetCoordinate"},
+				 FeatureCheck{enabled_compute_features.maintenance8.maintenance8,
+							  supported_compute_features.maintenance8.maintenance8, "maintenance8"},
+		 }) {
+		if (required && !supported) {
+			vkDestroyInstance(instance, nullptr);
+			return runtime_fail(RuntimeFailure::MissingComputeShaderFeature, name);
+		}
+	}
+	if (req.uses_signed_remainder && supported_compute_features.maintenance8.maintenance8 == VK_TRUE &&
+		device_supports_extension(physical_device, VK_KHR_MAINTENANCE_8_EXTENSION_NAME)) {
+		request_extension(VK_KHR_MAINTENANCE_8_EXTENSION_NAME);
+		enabled_compute_features.maintenance8.maintenance8 = VK_TRUE;
+	}
 	bool const push_descriptor_supported = has_vulkan_1_4 ? (vk14_features.pushDescriptor == VK_TRUE) : true;
 	bool const shader_float_controls2_supported =
 			has_vulkan_1_4 ? (vk14_features.shaderFloatControls2 == VK_TRUE)
@@ -3761,7 +3939,7 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 			.vertexPipelineStoresAndAtomics			 = VK_FALSE,
 			.fragmentStoresAndAtomics				 = VK_FALSE,
 			.shaderTessellationAndGeometryPointSize	 = VK_FALSE,
-			.shaderImageGatherExtended				 = VK_FALSE,
+			.shaderImageGatherExtended				 = req.needs_image_gather_extended ? VK_TRUE : VK_FALSE,
 			.shaderStorageImageExtendedFormats		 = VK_FALSE,
 			.shaderStorageImageMultisample			 = VK_FALSE,
 			.shaderStorageImageReadWithoutFormat	 = VK_FALSE,
@@ -3920,6 +4098,7 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 	}
 	if (needs_subgroup_size_control) { push_feature(&subgroup_size_control_enable); }
 	if (needs_bda) { push_feature(&bda_features); }
+	enabled_compute_features.prepend(feature_chain, false);
 	device_ci.pNext = feature_chain;
 
 	VkDevice device = VK_NULL_HANDLE;
@@ -4055,17 +4234,16 @@ RuntimeResult run_pipeline_dump(const std::vector<uint32_t> &spirv, const Runtim
 	VkPipelineCreateFlags2CreateInfoKHR pipeline_flags2_ci = {
 			.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR,
 			.pNext = nullptr,
-			.flags = VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR |
-					 (cfg.binding_model == BindingModel::DescriptorBuffer
-							  ? VK_PIPELINE_CREATE_2_DESCRIPTOR_BUFFER_BIT_EXT
-							  : 0) |
-					 (cfg.binding_model == BindingModel::DescriptorHeap ? VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT
-																		: 0),
+			.flags = VK_PIPELINE_CREATE_2_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR |
+					 VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT,
 	};
 	VkComputePipelineCreateInfo const pipeline_ci = {
 			.sType	= VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-			.pNext	= (pipeline_flags2_ci.flags != 0 ? &pipeline_flags2_ci : nullptr),
-			.flags	= VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR,
+			.pNext	= (cfg.binding_model == BindingModel::DescriptorHeap ? &pipeline_flags2_ci : nullptr),
+			.flags	= VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR |
+					  (cfg.binding_model == BindingModel::DescriptorBuffer
+							   ? VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT
+							   : 0U),
 			.stage	= stage_create_info,
 			.layout = (cfg.binding_model == BindingModel::DescriptorHeap ? VK_NULL_HANDLE : pipeline_layout),
 			.basePipelineHandle = VK_NULL_HANDLE,

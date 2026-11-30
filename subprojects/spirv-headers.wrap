@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/KhronosGroup/SPIRV-Headers.git
-revision = f1fa5178eced755a189619b8e4546bcc2ce69fdd
+revision = 86f980c731e62ae4eaf383d320449d71687936bf
 depth = 1

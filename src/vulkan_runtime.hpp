@@ -38,7 +38,6 @@ enum class RuntimeFailure {
 	MissingExtensionPushDescriptor,
 	MissingExtensionDescriptorBuffer,
 	MissingExtensionDescriptorHeap,
-	MissingExtensionMaintenance5,
 	MissingExtensionExtendedFlags,
 	MissingExtensionShaderUntypedPointers,
 	MissingExtensionShaderBfloat16,
@@ -182,6 +181,8 @@ enum class RuntimeFailure {
 	FailedToSelectFinalNirRepresentation,
 	FailedToSelectAsmRepresentation,
 	UnexpectedExecutableCount,
+	MissingComputeShaderExtension,
+	MissingComputeShaderFeature,
 };
 
 struct RuntimeDumpOptions {

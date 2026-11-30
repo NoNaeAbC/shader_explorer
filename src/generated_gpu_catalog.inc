@@ -57,6 +57,22 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .env				 = {{"PAN_GPU_ID", "ac04:4"}},
 							  });
 	maybe_add_device(catalog, {
+									  .key				 = "arm-g615",
+									  .vendor			 = "arm",
+									  .description		 = "Panfrost PanVK (G615) variant 4",
+									  .vulkan_icd_file = "panfrost_icd.x86_64.json",
+									  .shim_file = "libpanfrost_noop_drm_shim.so",
+									  .env				 = {{"PAN_GPU_ID", "b803:4"}, {"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "arm-g715",
+									  .vendor			 = "arm",
+									  .description		 = "Panfrost PanVK (G715) variant 4",
+									  .vulkan_icd_file = "panfrost_icd.x86_64.json",
+									  .shim_file = "libpanfrost_noop_drm_shim.so",
+									  .env				 = {{"PAN_GPU_ID", "b802:4"}, {"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1"}},
+							  });
+	maybe_add_device(catalog, {
 									  .key				 = "arm-g720",
 									  .vendor			 = "arm",
 									  .description		 = "Panfrost PanVK (G720) variant 4",
@@ -292,6 +308,14 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .env = {{"FD_GPU_ID", "618"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
 							  });
 	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-650",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A650)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_GPU_ID", "650"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
 									  .key				 = "qualcomm-660",
 									  .vendor			 = "qualcomm",
 									  .description		 = "Freedreno Turnip (A660)",
@@ -308,12 +332,44 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .env = {{"FD_GPU_ID", "702"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
 							  });
 	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-710",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A710)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_GPU_ID", "710"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-720",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A720)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_GPU_ID", "720"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-722",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A722)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_CHIP_ID", "43020100"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
 									  .key				 = "qualcomm-730",
 									  .vendor			 = "qualcomm",
 									  .description		 = "Freedreno Turnip (A730)",
 									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
 									  .shim_file = "libfreedreno_noop_drm_shim.so",
 									  .env = {{"FD_GPU_ID", "730"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-735",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A735)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_GPU_ID", "735"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
 							  });
 	maybe_add_device(catalog, {
 									  .key				 = "qualcomm-740",
@@ -332,6 +388,14 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .env = {{"FD_GPU_ID", "750"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
 							  });
 	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-753",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A753)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_CHIP_ID", "43051701"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
 									  .key				 = "qualcomm-810",
 									  .vendor			 = "qualcomm",
 									  .description		 = "Freedreno Turnip (A810)",
@@ -346,6 +410,30 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
 									  .shim_file = "libfreedreno_noop_drm_shim.so",
 									  .env = {{"FD_GPU_ID", "830"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-840",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A840, three slices)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_CHIP_ID", "44050a31"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-840-2slice",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (A840, two slices)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_CHIP_ID", "44050a21"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "qualcomm-x2-85",
+									  .vendor			 = "qualcomm",
+									  .description		 = "Freedreno Turnip (Adreno X2-85, three slices)",
+									  .vulkan_icd_file = "freedreno_icd.x86_64.json",
+									  .shim_file = "libfreedreno_noop_drm_shim.so",
+									  .env = {{"FD_CHIP_ID", "44070031"}, {"MESA_LOADER_DRIVER_OVERRIDE", "msm"}},
 							  });
 	maybe_add_device(catalog, {
 									  .key				 = "intel-ivb",
@@ -570,6 +658,14 @@ void append_generated_device_catalog(std::map<std::string, device_config> &catal
 									  .vulkan_icd_file = "intel_icd.x86_64.json",
 									  .shim_file = "libintel_noop_drm_shim.so",
 									  .env				 = {{"INTEL_STUB_GPU_PLATFORM", "ptl"}},
+							  });
+	maybe_add_device(catalog, {
+									  .key				 = "intel-wcl",
+									  .vendor			 = "intel",
+									  .description		 = "Intel ANV (Wildcat Lake)",
+									  .vulkan_icd_file = "intel_icd.x86_64.json",
+									  .shim_file = "libintel_noop_drm_shim.so",
+									  .env				 = {{"INTEL_STUB_GPU_DEVICE_ID", "fd80"}},
 							  });
 	maybe_add_device(catalog, {
 									  .key				 = "intel-nvl-s",

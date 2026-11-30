@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/KhronosGroup/Vulkan-Headers.git
-revision = v1.4.363
+revision = v1.4.369
 depth = 1

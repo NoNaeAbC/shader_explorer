@@ -1,0 +1,59 @@
+diff --git a/src/freedreno/drm-shim/freedreno_noop.c b/src/freedreno/drm-shim/freedreno_noop.c
+index 4c21ab3..e7159f8 100644
+--- a/src/freedreno/drm-shim/freedreno_noop.c
++++ b/src/freedreno/drm-shim/freedreno_noop.c
+@@ -306,7 +306,7 @@ static const struct msm_device_info device_infos[] = {
+    },
+    {
+       .gpu_id = 702,
+-      .chip_id = 0x00b207002000,
++      .chip_id = 0x00b207000200,
+       .gmem_size = 128 * 1024,
+    },
+    {
+@@ -319,6 +319,11 @@ static const struct msm_device_info device_infos[] = {
+       .chip_id = 0x43020000,
+       .gmem_size = 1024 * 1024,
+    },
++   {
++      .gpu_id = 722,
++      .chip_id = 0x43020100,
++      .gmem_size = 1024 * 1024,
++   },
+    {
+       .gpu_id = 730,
+       .chip_id = 0x07030001,
+@@ -339,6 +344,11 @@ static const struct msm_device_info device_infos[] = {
+       .chip_id = 0x43051401,
+       .gmem_size = 3 * 1024 * 1024,
+    },
++   {
++      .gpu_id = 753,
++      .chip_id = 0x43051701,
++      .gmem_size = 3 * 1024 * 1024,
++   },
+    {
+       .gpu_id = 810,
+       .chip_id = 0x44010000,
+@@ -349,6 +359,21 @@ static const struct msm_device_info device_infos[] = {
+       .chip_id = 0x44050000,
+       .gmem_size = 12 * 1024 * 1024,
+    },
++   {
++      .gpu_id = 840,
++      .chip_id = 0x44050a31,
++      .gmem_size = 18 * 1024 * 1024,
++   },
++   {
++      .gpu_id = 840,
++      .chip_id = 0x44050a21,
++      .gmem_size = 12 * 1024 * 1024,
++   },
++   {
++      /* Adreno X2-85 with three of four slices active. */
++      .chip_id = 0x44070031,
++      .gmem_size = 21 * 1024 * 1024 * 3 / 4,
++   },
+ };
+
+ static void

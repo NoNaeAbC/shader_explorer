@@ -1,8 +1,8 @@
 diff --git a/src/compiler/rust/meson.build b/src/compiler/rust/meson.build
-index e1bfc80..82f331f 100644
+index 0070ab3..cb0c90b 100644
 --- a/src/compiler/rust/meson.build
 +++ b/src/compiler/rust/meson.build
-@@ -123,6 +123,7 @@ _libcompiler_bindings = static_library(
+@@ -124,6 +124,7 @@ _libcompiler_bindings = static_library(
    ],
    c_args : [
      pre_args,
@@ -10,11 +10,59 @@ index e1bfc80..82f331f 100644
      cc.get_supported_arguments('-Wno-missing-prototypes'),
    ],
    dependencies : [
+diff --git a/src/panfrost/compiler/kraid/bindings.h b/src/panfrost/compiler/kraid/bindings.h
+index f0e1795..29d96bc 100644
+--- a/src/panfrost/compiler/kraid/bindings.h
++++ b/src/panfrost/compiler/kraid/bindings.h
+@@ -7,6 +7,12 @@
+ #include "panfrost/compiler/pan_nir.h"
+ #include "panfrost/model/pan_model.h"
+
++static inline size_t
++kraid_fwrite(const void *data, size_t count, FILE *file)
++{
++   return fwrite(data, 1, count, file);
++}
++
+ enum bi_va_lod_mode {
+     BI_VA_LOD_MODE_ZERO_LOD = 0,
+     BI_VA_LOD_MODE_COMPUTED_LOD = 1,
+diff --git a/src/panfrost/compiler/kraid/decode.rs b/src/panfrost/compiler/kraid/decode.rs
+index aed87e3..a81385d 100644
+--- a/src/panfrost/compiler/kraid/decode.rs
++++ b/src/panfrost/compiler/kraid/decode.rs
+@@ -17,15 +17,14 @@ impl Write for CFileWrapper {
+             return Ok(0);
+         }
+
+-        let size = buf.len().try_into().unwrap();
+         let nwritten = unsafe {
+-            fwrite(buf.as_ptr() as *const std::ffi::c_void, 1, size, self.0)
++            kraid_fwrite(buf.as_ptr().cast(), buf.len(), self.0)
+         };
+
+         if nwritten == 0 {
+             Err(std::io::Error::last_os_error())
+         } else {
+-            Ok(nwritten as usize)
++            Ok(nwritten)
+         }
+     }
+
 diff --git a/src/panfrost/compiler/kraid/meson.build b/src/panfrost/compiler/kraid/meson.build
-index e6d2f45..012320c 100644
+index 7e26719..b670bae 100644
 --- a/src/panfrost/compiler/kraid/meson.build
 +++ b/src/panfrost/compiler/kraid/meson.build
-@@ -62,6 +62,7 @@ _libkraid_binding_wrappers = static_library(
+@@ -48,7 +48,7 @@ _kraid_bindings_rs = rust.bindgen(
+     '--allowlist-function', 'pan_.*',
+     '--allowlist-function', 'kraid_.*',
+     '--allowlist-function', 'val_.*',
+-    '--allowlist-function', 'fwrite|fflush',
++    '--allowlist-function', 'fflush',
+     '--allowlist-var', 'BI_VA_LOD_MODE_.*',
+     '--no-prepend-enum-name',
+     '--with-derive-default',
+@@ -65,6 +65,7 @@ _libkraid_binding_wrappers = static_library(
    ],
    c_args : [
      pre_args,

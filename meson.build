@@ -344,6 +344,9 @@ for grammar in [
     'extinst.nonsemantic.clspvreflection.grammar.json',
     'extinst.nonsemantic.vkspreflection.grammar.json',
     'extinst.arm.motion-engine.100.grammar.json',
+    'extinst.nonsemantic.graph.debuginfo.grammar.json',
+    'extinst.arm.experimental-ml-operations.grammar.json',
+    'extinst.nonsemantic.debugprintf.grammar.json',
 ]:
     ggt_cmd.append('--extinst=,' + str(spirv_headers_inc / 'spirv' / 'unified1' / grammar))
 ggt_cmd.append('--extinst=CLDEBUG100_,' + str(spirv_headers_inc / 'spirv' / 'unified1' / 'extinst.opencl.debuginfo.100.grammar.json'))

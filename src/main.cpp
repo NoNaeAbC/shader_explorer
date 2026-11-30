@@ -140,7 +140,7 @@ namespace {
 		std::string				binding_model			= "classic";
 		size_t					requested_subgroup_size = 0;
 		bool					require_full_subgroups	= false;
-		bool					use_jay					= false;
+		bool					use_brw					= false;
 		bool					use_kraid				= false;
 		bool					no_color				= false;
 		std::string				output_path				= "-";
@@ -358,24 +358,19 @@ namespace {
 		return false;
 	}
 
-	bool gpu_supports_jay(const device_config &config) {
-		// Mesa 26.1 gates Jay on Intel Gfx20. In this preset catalog, that is
-		// Lunar Lake and Battlemage.
-		return config.key == "intel-lnl" || config.key == "intel-bmg";
-	}
-
-	constexpr std::string_view jay_supported_gpu_text() {
-		return "Intel Gfx20 presets only: intel-lnl, intel-bmg";
-	}
-
-	bool configure_jay_environment(const CliOptions &options, const device_config &config) {
-		if (!options.use_jay) { return true; }
-		if (!gpu_supports_jay(config)) {
-			println(stderr, "--jay is supported on {}", jay_supported_gpu_text());
-			println(stderr, "selected GPU preset '{}' is {}", config.key, config.description);
+	bool configure_brw_environment(const CliOptions &options, const device_config &config) {
+		if (!options.use_brw) { return true; }
+		if (config.vulkan_icd_file != "intel_icd.x86_64.json") {
+			println(stderr, "--brw requires an Intel ANV GPU preset");
 			return false;
 		}
-		setenv("INTEL_JAY", "cs", 1);
+
+		const char *const debug = std::getenv("INTEL_DEBUG");
+		std::string const flags = debug && *debug ? fmt::format("{},no-jay", debug) : "no-jay";
+		if (setenv("INTEL_DEBUG", flags.c_str(), 1) != 0 || unsetenv("INTEL_JAY") != 0) {
+			println(stderr, "failed to select BRW");
+			return false;
+		}
 		return true;
 	}
 
@@ -383,9 +378,10 @@ namespace {
 		auto const gpu_id = config.env.find("PAN_GPU_ID");
 		if (gpu_id == config.env.end()) { return false; }
 
+		std::string_view const product = std::string_view(gpu_id->second).substr(0, gpu_id->second.find(':'));
 		uint32_t product_id = 0;
-		const char *const end = gpu_id->second.data() + gpu_id->second.size();
-		auto const [ptr, error] = std::from_chars(gpu_id->second.data(), end, product_id, 16);
+		const char *const end = product.data() + product.size();
+		auto const [ptr, error] = std::from_chars(product.data(), end, product_id, 16);
 		return error == std::errc{} && ptr == end && (product_id >> 12) >= 9;
 	}
 
@@ -444,10 +440,8 @@ namespace {
 				return "VK_EXT_descriptor_buffer is not supported";
 			case RuntimeFailure::MissingExtensionDescriptorHeap:
 				return "VK_EXT_descriptor_heap is not supported";
-			case RuntimeFailure::MissingExtensionMaintenance5:
-				return "VK_KHR_maintenance5 is required but unsupported";
 			case RuntimeFailure::MissingExtensionExtendedFlags:
-				return "VK_KHR_extended_flags is required but unsupported";
+				return "descriptor heaps require Vulkan 1.4, VK_KHR_extended_flags or VK_KHR_maintenance5";
 			case RuntimeFailure::MissingExtensionShaderUntypedPointers:
 				return "VK_KHR_shader_untyped_pointers is required but unsupported";
 			case RuntimeFailure::MissingExtensionShaderBfloat16:
@@ -712,6 +706,10 @@ namespace {
 				return "feature shaderUniformBufferUnsizedArray is unsupported";
 			case RuntimeFailure::VkCreateDeviceFailed:
 				return "vkCreateDevice failed";
+			case RuntimeFailure::MissingComputeShaderExtension:
+				return "required compute shader extension is unsupported";
+			case RuntimeFailure::MissingComputeShaderFeature:
+				return "required compute shader feature is unsupported";
 			case RuntimeFailure::VkCreateShaderModuleFailed:
 				return "vkCreateShaderModule failed";
 			case RuntimeFailure::VkCreateDescriptorSetLayoutFailed:
@@ -1356,8 +1354,13 @@ namespace {
 				});
 		optimizer.RegisterPerformancePasses();
 
+		// Pipeline creation checks maintenance8 on the chosen GPU.
+		spvtools::ValidatorOptions validator_options;
+		validator_options.SetAllowOffsetTextureOperand(true);
+		spvtools::OptimizerOptions optimizer_options;
+		optimizer_options.set_validator_options(validator_options);
 		std::vector<uint32_t> out;
-		if (!optimizer.Run(input_spirv.data(), input_spirv.size(), &out)) {
+		if (!optimizer.Run(input_spirv.data(), input_spirv.size(), &out, optimizer_options)) {
 			println(stderr, "in-process spirv-opt failed");
 			return false;
 		}
@@ -1394,7 +1397,7 @@ namespace {
 					 "<info|spirv|final_nir|asm>] "
 					 "[--binding-model <classic|push_descriptor|descriptor_buffer|descriptor_heap>] "
 					 "[--spirv-target <max|1.0|1.1|1.2|1.3|1.4|1.5|1.6>] "
-					 "[--subgroup-size <n>] [--require-full-subgroups] [--jay] [--kraid] [--no-color] "
+					 "[--subgroup-size <n>] [--require-full-subgroups] [--brw] [--kraid] [--no-color] "
 					 "[--output <-|file>] [--list-gpus] "
 					 "<shader.slang|shader.glsl>\n"
 					 "\n"
@@ -1410,14 +1413,13 @@ namespace {
 					 "  --subgroup-size <n> request VK_EXT_subgroup_size_control required subgroup size for compute "
 					 "stage\n"
 					 "  --require-full-subgroups  request full-subgroup dispatch behavior for compute stage\n"
-					 "  --jay            use Intel Jay for compute shaders; supported on {}\n"
+					 "  --brw            select BRW on Intel ANV; otherwise use Mesa's compiler default\n"
 					 "  --kraid          use Panfrost Kraid for application and internal compute shaders;\n"
 					 "                   supported on Arm Valhall and newer presets\n"
 					 "  --no-color       disable ANSI color in text output\n"
 					 "  --output <path>  output destination: - (stdout) or file path (default: -)\n"
 					 "\n"
-					 "available GPUs:",
-					 jay_supported_gpu_text());
+					 "available GPUs:");
 		for (const auto &[key, cfg]: catalog) { println(stderr, "  {} - {}", key, cfg.description); }
 	}
 
@@ -1591,8 +1593,8 @@ namespace {
 				options.require_full_subgroups = true;
 				continue;
 			}
-			if (arg == "--jay") {
-				options.use_jay = true;
+			if (arg == "--brw") {
+				options.use_brw = true;
 				continue;
 			}
 			if (arg == "--kraid") {
@@ -1753,7 +1755,6 @@ namespace {
 			args.emplace_back(std::to_string(options.requested_subgroup_size));
 		}
 		if (options.require_full_subgroups) { args.emplace_back("--require-full-subgroups"); }
-		if (options.use_jay) { args.emplace_back("--jay"); }
 		if (options.use_kraid) { args.emplace_back("--kraid"); }
 	}
 
@@ -1910,7 +1911,7 @@ int main(int argc, char **argv) {
 			return 1;
 		}
 		device_config const active_config = config_it->second;
-		if (!configure_jay_environment(options, active_config)) { return 1; }
+		if (!configure_brw_environment(options, active_config)) { return 1; }
 		if (!configure_kraid_environment(options, active_config)) { return 1; }
 		if (!configure_gpu_environment(active_config, options.internal_shim_ready)) { return 1; }
 
