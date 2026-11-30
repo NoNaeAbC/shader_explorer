@@ -10,6 +10,17 @@ index 0070ab3..cb0c90b 100644
      cc.get_supported_arguments('-Wno-missing-prototypes'),
    ],
    dependencies : [
+diff --git a/src/nouveau/vulkan/meson.build b/src/nouveau/vulkan/meson.build
+--- a/src/nouveau/vulkan/meson.build
++++ b/src/nouveau/vulkan/meson.build
+@@ -210,6 +210,7 @@ libnvk_bindings_rs_extern = static_library(
+   nvk_bindings_rs_gen[1],
+   c_args : [
+     no_override_init_args,
++    '-I' + meson.global_build_root(),
+     '-Wno-missing-prototypes',
+   ],
+   include_directories : nvk_include_directories,
 diff --git a/src/panfrost/compiler/kraid/bindings.h b/src/panfrost/compiler/kraid/bindings.h
 index f0e1795..29d96bc 100644
 --- a/src/panfrost/compiler/kraid/bindings.h

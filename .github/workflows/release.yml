@@ -351,8 +351,11 @@ jobs:
           cmd="$(ninja -C build-debug -t commands subprojects/mesa/src/nouveau/compiler/nak_bindings.rs | tail -n 1)"
           printf '%s\n' "${cmd}"
 
-      - name: Validate Nouveau bindgen target before Slang
-        run: ninja -C build-debug -v subprojects/mesa/src/nouveau/compiler/nak_bindings.rs
+      - name: Validate Nouveau bindings before Slang
+        run: |
+          ninja -C build-debug -v \
+            subprojects/mesa/src/nouveau/compiler/nak_bindings.rs \
+            subprojects/mesa/src/nouveau/vulkan/libnvk_bindings_rs_extern.a
 
       - name: Build headless Mesa Vulkan driver before Slang
         run: ninja -C build-debug -v subprojects/mesa/src/intel/vulkan/libvulkan_intel.so
