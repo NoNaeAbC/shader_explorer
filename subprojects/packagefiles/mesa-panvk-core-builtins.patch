@@ -1,0 +1,30 @@
+diff --git a/src/panfrost/vulkan/panvk_vX_physical_device.c b/src/panfrost/vulkan/panvk_vX_physical_device.c
+index 3203156..bd5824e 100644
+--- a/src/panfrost/vulkan/panvk_vX_physical_device.c
++++ b/src/panfrost/vulkan/panvk_vX_physical_device.c
+@@ -246,9 +246,10 @@ panvk_per_arch(get_physical_device_extensions)(
+
+       .VALVE_mutable_descriptor_type = PAN_ARCH >= 9,
+
+-      .ARM_shader_core_builtins = true,
++      /* Loading core and warp IDs requires Valhall FAU registers. */
++      .ARM_shader_core_builtins = PAN_ARCH >= 9,
+       .ARM_shader_core_properties = true,
+-      .ARM_scheduling_controls = true,
++      .ARM_scheduling_controls = PAN_ARCH >= 9,
+       .ARM_rasterization_order_attachment_access = PAN_ARCH >= 10,
+    };
+ }
+@@ -766,10 +767,10 @@ panvk_per_arch(get_physical_device_features)(
+       .shaderIntegerFunctions2 = true,
+
+       /* VK_ARM_shader_core_builtins */
+-      .shaderCoreBuiltins = true,
++      .shaderCoreBuiltins = PAN_ARCH >= 9,
+
+       /* VK_ARM_scheduling_controls */
+-      .schedulingControls = true,
++      .schedulingControls = PAN_ARCH >= 9,
+
+ #ifdef PANVK_USE_WSI_PLATFORM
+       /* KHR_swapchain_maintenance1 */

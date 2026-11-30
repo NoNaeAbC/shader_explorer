@@ -452,7 +452,7 @@ jobs:
           explorer="${PWD}/install/bin/shader_explorer"
           shaders="${PWD}/test_shader"
           "${explorer}" --gpu arm-g52 --target info | grep -Ex 'device.api_version=1\.3\.[0-9]+'
-          "${explorer}" --gpu arm-g52 "${shaders}/arm_core_builtins.glsl" > /dev/null
+          "${explorer}" --gpu arm-g610 "${shaders}/arm_core_builtins.glsl" > /dev/null
           "${explorer}" --gpu arm-g52 "${shaders}/texture_offset_non_const.glsl" > /dev/null
           "${explorer}" --gpu arm-g615 --kraid "${shaders}/mat_mul.glsl" > /dev/null
           "${explorer}" --gpu arm-g715 "${shaders}/integer_functions2.glsl" > /dev/null
@@ -464,11 +464,13 @@ jobs:
                      qualcomm-735 qualcomm-753 qualcomm-840 qualcomm-840-2slice qualcomm-x2-85; do
             "${explorer}" --gpu "${gpu}" "${shaders}/mat_mul.glsl" > /dev/null
           done
-          if error=$("${explorer}" --gpu amd-gfx1201 "${shaders}/arm_core_builtins.glsl" 2>&1); then
-            echo "RADV unexpectedly accepted Arm shader core built-ins" >&2
-            exit 1
-          fi
-          grep -Fx 'detail: VK_ARM_shader_core_builtins' <<< "${error}"
+          for gpu in arm-g52 amd-gfx1201; do
+            if error=$("${explorer}" --gpu "${gpu}" "${shaders}/arm_core_builtins.glsl" 2>&1); then
+              echo "${gpu} unexpectedly accepted Arm shader core built-ins" >&2
+              exit 1
+            fi
+            grep -Fx 'detail: VK_ARM_shader_core_builtins' <<< "${error}"
+          done
           if error=$("${explorer}" --gpu broadcom-v3d71 "${shaders}/texture_offset_non_const.glsl" 2>&1); then
             echo "V3DV unexpectedly accepted a dynamic texture offset" >&2
             exit 1
