@@ -3,20 +3,6 @@
 
 Compile glsl and slang compute shaders to assembly
 
-## Toolchain
-
-The build pins Mesa 26.3.1, Slang v2026.23, glslang 16.6.0, SPIRV-Tools
-v2026.4, and Vulkan Headers and Loader v1.4.369. SPIRV-Headers uses the
-same grammar revision as Slang. [Mesa 26.3.1 release notes](https://docs.mesa3d.org/relnotes/26.3.1.html),
-[Slang v2026.23](https://github.com/shader-slang/slang/releases/tag/v2026.23),
-[glslang 16.6.0](https://github.com/KhronosGroup/glslang/releases/tag/16.6.0),
-[SPIRV-Tools v2026.4](https://github.com/KhronosGroup/SPIRV-Tools/releases/tag/v2026.4).
-
-Ubuntu 24.04 CI uses LLVM 23.1 and SPIRV-LLVM-Translator v23.1.3. The release
-archive bundles the LLVM library used by RADV to disassemble AMD shaders.
-[LLVM Ubuntu packages](https://apt.llvm.org/),
-[SPIRV-LLVM-Translator v23.1.3](https://github.com/KhronosGroup/SPIRV-LLVM-Translator/releases/tag/v23.1.3).
-
 ## Build And Install
 
 Meson is unable to use `import('cmake')` with Slang, so `./build_slang.sh` exists to build Slang before configuring this project.
@@ -62,14 +48,7 @@ Notable options:
 - `--no-color` disables ANSI color in text output.
 - `--output <path>` writes output to a file; color is disabled automatically for file output.
 
-Use `--target info` to check shader capabilities for the selected preset. The
-runtime enables Arm shader core built-ins, Intel integer functions, EXT
-cooperative matrix operations, and dynamic texture offsets when the shader
-requests them and the ICD supports the corresponding features. Arm shader core
-built-ins require Valhall or newer PanVK hardware. On Bifrost presets such as
-`arm-g52`, PanVK now reports Vulkan 1.3. Mali G68 has a Panfrost OpenGL driver
-in Mesa 26.3 and no PanVK target. [Mesa 26.3 feature notes](https://docs.mesa3d.org/relnotes/26.3.0.html#new-features),
-[Panfrost support table](https://docs.mesa3d.org/drivers/panfrost.html).
+Use `--target info` to check the selected preset’s extension and feature support.
 
 Available GPUs:
 ```
